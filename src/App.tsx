@@ -1,19 +1,32 @@
-import { CSSProperties, FormEvent, PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CSSProperties,
+  FormEvent,
+  PointerEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowRight,
   Bell,
   Bike,
   Check,
   ChefHat,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
   Download,
+  ExternalLink,
   Heart,
   Home,
   LayoutGrid,
+  Link2,
   MapPin,
   Menu,
   MessageCircle,
+  Pencil,
   Plus,
   QrCode,
   Search,
@@ -21,6 +34,7 @@ import {
   SlidersHorizontal,
   Store,
   Tag,
+  Trash2,
   Upload,
   Users,
   Utensils,
@@ -36,21 +50,26 @@ import {
   EXTRA_OPTIONS,
   formatBs,
   INITIAL_NOTIFICATIONS,
+  PICKUP_TIME_OPTIONS,
   ProductItem,
   SIDE_CHOICES,
   TenantConfig,
 } from './data/menuData';
 import {
+  buildGoogleMapsLink,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
   compressImageFileToDataUrl,
   createNewOrder,
   createTenant,
   darkenHex,
+  deleteTenant,
   getEffectivePaymentQrUrl,
   getStatusLabel,
   getTenantSlugFromUrl,
   hexToRgba,
+  isSafeHttpUrl,
+  loadLastOrderId,
   loadTenantOrders,
   loadTenantProducts,
   loadTenants,
@@ -62,6 +81,7 @@ import {
   PaymentMethod,
   playKitchenChime,
   sanitizeText,
+  saveLastOrderId,
   saveTenant,
   saveTenantProducts,
   subscribeRealtime,
@@ -69,10 +89,10 @@ import {
 } from './utils/tenantStore';
 
 type NavTab = 'home' | 'menu' | 'orders' | 'offers' | 'master';
-type QuickFilter = 'all' | 'spicy' | 'under50' | 'fast';
+type QuickFilter = 'all' | 'favorites' | 'spicy' | 'under50' | 'fast';
+type SortOption = 'featured' | 'priceAsc' | 'priceDesc' | 'fastest';
 
 export function App() {
-  // Detectar Multi-Tenant por URL (/polleria-don-pepe o ?negocio=...)
   const [tenants, setTenants] = useState<TenantConfig[]>(() => loadTenants());
   const [activeSlug, setActiveSlug] = useState<string>(() =>
     getTenantSlugFromUrl(loadTenants())
@@ -82,7 +102,6 @@ export function App() {
     return tenants.find((t) => t.slug === activeSlug) ?? tenants[0];
   }, [activeSlug, tenants]);
 
-  // Detectar número de mesa desde QR (?mesa=4)
   const initialTableFromQr = useMemo<number | null>(() => {
     if (typeof window === 'undefined') return null;
     const raw = new URLSearchParams(window.location.search).get('mesa');
@@ -91,7 +110,6 @@ export function App() {
     return Number.isFinite(num) && num >= 1 && num <= 50 ? num : null;
   }, []);
 
-  // Catálogo & Pedidos sincronizados por Tenant
   const [products, setProducts] = useState<ProductItem[]>(() =>
     loadTenantProducts(activeSlug)
   );
@@ -100,27 +118,27 @@ export function App() {
   );
   const [paymentQrUrl, setPaymentQrUrl] = useState<string>('');
 
-  // Navegación & Filtros
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [showAllCombos, setShowAllCombos] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
+  const [sortBy, setSortBy] = useState<SortOption>('featured');
 
-  // Modalidad & Mesa QR
   const [modality, setModality] = useState<OrderModality>('mesa');
   const [tableNumber, setTableNumber] = useState<number>(initialTableFromQr ?? 1);
+  const [pickupTime, setPickupTime] = useState<string>(PICKUP_TIME_OPTIONS[0]);
 
-  // Hero Carousel + Swipe
+  // Hero carousel + swipe + auto-advance
   const [heroIndex, setHeroIndex] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
   const dragStartX = useRef<number | null>(null);
 
-  // Sonido de Cocina
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
 
-  // Carrito del cliente
+  // Favoritos y Carrito
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
   const [cart, setCart] = useState<OrderLineItem[]>(() => {
     const initialList = loadTenantProducts(activeSlug).filter((p) => !p.hidden);
@@ -169,10 +187,11 @@ export function App() {
   });
   const [promoApplied, setPromoApplied] = useState(false);
 
-  // Formulario de checkout real de pollería
+  // Datos de checkout (con GPS y link exacto de Maps tanto en Para llevar como en Delivery!)
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryMapLink, setDeliveryMapLink] = useState('');
   const [deliveryCoords, setDeliveryCoords] = useState<{ lat: number; lng: number } | undefined>(
     undefined
   );
@@ -182,16 +201,19 @@ export function App() {
   const [generalNote, setGeneralNote] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
 
-  // Seguimiento en vivo del pedido activo del cliente
-  const [lastPlacedOrderId, setLastPlacedOrderId] = useState<string | null>(null);
+  // Seguimiento persistente del último pedido del cliente
+  const [lastPlacedOrderId, setLastPlacedOrderId] = useState<string | null>(() =>
+    loadLastOrderId(activeSlug)
+  );
 
-  // UI overlays
+  // Modales y edición de ítems
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [customizingProduct, setCustomizingProduct] = useState<ProductItem | null>(null);
+  const [editingCartLine, setEditingCartLine] = useState<OrderLineItem | null>(null);
   const [receiptModalOrder, setReceiptModalOrder] = useState<OrderRecord | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [breakUiMode, setBreakUiMode] = useState(false);
@@ -203,20 +225,34 @@ export function App() {
     }, 2500);
   };
 
-  // Cargar datos cuando cambia el tenant
   useEffect(() => {
     setProducts(loadTenantProducts(activeSlug));
     setOrders(loadTenantOrders(activeSlug));
+    setLastPlacedOrderId(loadLastOrderId(activeSlug));
   }, [activeSlug]);
 
-  // Actualizar título de página y QR de cobro según el negocio activo
   useEffect(() => {
     if (!activeTenant) return;
     document.title = `${activeTenant.name} — Menú Digital QR & Pedidos en Bs.`;
     getEffectivePaymentQrUrl(activeTenant).then(setPaymentQrUrl).catch(() => {});
   }, [activeTenant]);
 
-  // Sincronización en tiempo real entre pestañas (Menú Cliente <-> Cuenta Maestra / KDS)
+  // Auto-avance del hero respetando prefers-reduced-motion
+  useEffect(() => {
+    if (heroPaused || activeTab === 'master') return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setHeroIndex((prev) => (prev + 1) % DEFAULT_HERO_SLIDES.length);
+    }, 6500);
+    return () => window.clearInterval(timer);
+  }, [activeTab, heroPaused]);
+
+  // Sincronización en tiempo real entre pestañas
   useEffect(() => {
     return subscribeRealtime((eventType, eventSlug) => {
       setTenants(loadTenants());
@@ -230,7 +266,6 @@ export function App() {
     });
   }, [activeSlug]);
 
-  // Variables CSS dinámicas por negocio (Multi-Tenant Theme)
   const tenantThemeStyle = useMemo<CSSProperties>(() => {
     const primary = activeTenant?.primaryColor || '#d62027';
     return {
@@ -246,19 +281,23 @@ export function App() {
     setActiveSlug(slug);
     setActiveCategory('all');
     setShowAllCombos(false);
-    setLastPlacedOrderId(null);
     const target = tenants.find((t) => t.slug === slug);
     if (typeof window !== 'undefined') {
       const nextUrl = `${window.location.pathname}?negocio=${encodeURIComponent(slug)}`;
       window.history.replaceState({}, '', nextUrl);
     }
-    if (target) triggerToast(`Cambiaste al local: ${target.name}`);
+    if (target) triggerToast(`Local activo: ${target.name}`);
   };
 
   const liveTrackedOrder = useMemo(() => {
     if (!lastPlacedOrderId) return null;
     return orders.find((o) => o.id === lastPlacedOrderId) ?? null;
   }, [lastPlacedOrderId, orders]);
+
+  const likedCount = useMemo(
+    () => Object.values(likedIds).filter(Boolean).length,
+    [likedIds]
+  );
 
   const activeKitchenCount = useMemo(
     () =>
@@ -278,11 +317,7 @@ export function App() {
     [cart]
   );
 
-  // Filtrado de productos (respeta productos ocultos desde Cuenta Maestra)
-  const visibleCatalog = useMemo(
-    () => products.filter((p) => !p.hidden),
-    [products]
-  );
+  const visibleCatalog = useMemo(() => products.filter((p) => !p.hidden), [products]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -300,6 +335,7 @@ export function App() {
       const prepMins = Number.parseInt(item.prepTime, 10) || 15;
       const filterMatch =
         quickFilter === 'all' ||
+        (quickFilter === 'favorites' && Boolean(likedIds[item.id])) ||
         (quickFilter === 'spicy' && Boolean(item.spicy)) ||
         (quickFilter === 'under50' && item.priceBs <= 50) ||
         (quickFilter === 'fast' && prepMins <= 10);
@@ -307,15 +343,34 @@ export function App() {
       return catMatch && searchMatch && filterMatch;
     });
 
+    const sorted = [...matches];
+    if (sortBy === 'priceAsc') sorted.sort((a, b) => a.priceBs - b.priceBs);
+    else if (sortBy === 'priceDesc') sorted.sort((a, b) => b.priceBs - a.priceBs);
+    else if (sortBy === 'fastest') {
+      sorted.sort(
+        (a, b) => (parseInt(a.prepTime, 10) || 99) - (parseInt(b.prepTime, 10) || 99)
+      );
+    }
+
     const isCuratedTop3 =
       activeTab === 'home' &&
       activeCategory === 'all' &&
       !q &&
       quickFilter === 'all' &&
+      sortBy === 'featured' &&
       !showAllCombos;
 
-    return isCuratedTop3 ? matches.slice(0, 3) : matches;
-  }, [activeCategory, activeTab, quickFilter, searchQuery, showAllCombos, visibleCatalog]);
+    return isCuratedTop3 ? sorted.slice(0, 3) : sorted;
+  }, [
+    activeCategory,
+    activeTab,
+    likedIds,
+    quickFilter,
+    searchQuery,
+    showAllCombos,
+    sortBy,
+    visibleCatalog,
+  ]);
 
   const addLineToCart = (
     product: ProductItem,
@@ -362,6 +417,31 @@ export function App() {
     } else {
       triggerToast(`Agregado: ${qty}x ${product.title}`);
     }
+  };
+
+  const replaceCartLine = (
+    lineId: string,
+    product: ProductItem,
+    qty: number,
+    customization: OrderItemCustomization,
+    extrasUnitBs: number
+  ) => {
+    const unitPriceBs = product.priceBs + extrasUnitBs;
+    setCart((prev) =>
+      prev.map((entry) =>
+        entry.lineId === lineId
+          ? {
+              ...entry,
+              qty,
+              basePriceBs: product.priceBs,
+              extrasPriceBs: extrasUnitBs,
+              unitPriceBs,
+              customization,
+            }
+          : entry
+      )
+    );
+    triggerToast(`Actualizado: ${product.title}`);
   };
 
   const quickAddProduct = (product: ProductItem, applyPromo = false) => {
@@ -422,12 +502,13 @@ export function App() {
     promoApplied && promoPct > 0
       ? Math.round(subtotalBs * (promoPct / 100) * 100) / 100
       : 0;
-  const totalBs = Math.max(0, subtotalBs - discountBs);
+  const deliveryFeeBs = modality === 'delivery' ? activeTenant.deliveryFeeBs : 0;
+  const totalBs = Math.max(0, subtotalBs - discountBs + deliveryFeeBs);
 
-  // Capturar GPS para Delivery
+  // GPS + Link de Google Maps para Delivery Y Para llevar
   const handleCaptureGps = () => {
     if (!navigator.geolocation) {
-      triggerToast('Tu navegador no soporta GPS. Escribe tu dirección.');
+      triggerToast('Tu navegador no soporta GPS. Pega el link de Google Maps.');
       return;
     }
     setGpsLoading(true);
@@ -437,22 +518,23 @@ export function App() {
           lat: Number(pos.coords.latitude.toFixed(6)),
           lng: Number(pos.coords.longitude.toFixed(6)),
         };
+        const mapsUrl = buildGoogleMapsLink(coords.lat, coords.lng);
         setDeliveryCoords(coords);
+        setDeliveryMapLink(mapsUrl);
         if (!deliveryAddress.trim()) {
-          setDeliveryAddress(`Pin GPS (${coords.lat}, ${coords.lng})`);
+          setDeliveryAddress(`Pin GPS exacto (${coords.lat}, ${coords.lng})`);
         }
         setGpsLoading(false);
-        triggerToast('Ubicación GPS adjuntada al pedido');
+        triggerToast('Ubicación GPS y link de Maps listos');
       },
       () => {
         setGpsLoading(false);
-        triggerToast('No se pudo obtener GPS. Ingresa tu dirección manualmente.');
+        triggerToast('No se pudo obtener GPS. Puedes pegar el link de Google Maps.');
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
   };
 
-  // Subir comprobante QR opcional
   const handleReceiptUpload = async (file: File) => {
     try {
       const dataUrl = await compressImageFileToDataUrl(file, 520, 0.78);
@@ -463,7 +545,6 @@ export function App() {
     }
   };
 
-  // Confirmar Pedido: registra en Cuenta Maestra (Cocina KDS) + abre WhatsApp
   const handleConfirmOrder = (e: FormEvent) => {
     e.preventDefault();
     if (!activeTenant.isOpen) {
@@ -477,8 +558,20 @@ export function App() {
       setCheckoutError('Ingresa tu nombre para identificar tu pedido.');
       return;
     }
-    if (modality === 'delivery' && !deliveryAddress.trim() && !deliveryCoords) {
-      setCheckoutError('Indica tu dirección o adjunta tu ubicación GPS.');
+    const cleanMapLink = deliveryMapLink.trim();
+    if (cleanMapLink && !isSafeHttpUrl(cleanMapLink)) {
+      setCheckoutError(
+        'El enlace de dirección debe comenzar con https:// (ej. link de Google Maps).'
+      );
+      return;
+    }
+    if (
+      modality === 'delivery' &&
+      !deliveryAddress.trim() &&
+      !deliveryCoords &&
+      !cleanMapLink
+    ) {
+      setCheckoutError('Indica tu dirección, GPS o link exacto de Google Maps.');
       return;
     }
 
@@ -488,16 +581,15 @@ export function App() {
       customerPhone: sanitizeText(customerPhone.trim(), 20),
       modality,
       tableNumber: modality === 'mesa' ? tableNumber : undefined,
+      pickupTime: modality === 'llevar' ? pickupTime : undefined,
       deliveryAddress:
-        modality === 'delivery'
-          ? sanitizeText(deliveryAddress.trim(), 120)
-          : undefined,
-      deliveryCoords: modality === 'delivery' ? deliveryCoords : undefined,
+        modality !== 'mesa' ? sanitizeText(deliveryAddress.trim(), 120) || undefined : undefined,
+      deliveryMapLink: modality !== 'mesa' && cleanMapLink ? cleanMapLink : undefined,
+      deliveryCoords: modality !== 'mesa' ? deliveryCoords : undefined,
+      deliveryFeeBs: deliveryFeeBs > 0 ? deliveryFeeBs : undefined,
       paymentMethod,
       paymentReceiptUrl:
-        paymentMethod === 'qr' && paymentReceiptUrl
-          ? paymentReceiptUrl
-          : undefined,
+        paymentMethod === 'qr' && paymentReceiptUrl ? paymentReceiptUrl : undefined,
       generalNote: sanitizeText(generalNote.trim(), 120) || undefined,
       items: cart,
       subtotalBs,
@@ -507,6 +599,7 @@ export function App() {
 
     setOrders(loadTenantOrders(activeTenant.slug));
     setLastPlacedOrderId(created.id);
+    saveLastOrderId(activeTenant.slug, created.id);
     setCart([]);
     setPromoApplied(false);
     setPaymentReceiptUrl('');
@@ -515,13 +608,51 @@ export function App() {
     setReceiptModalOrder(created);
 
     if (soundEnabled) playKitchenChime();
-
-    // Abrir WhatsApp con ticket estructurado
-    const waUrl = buildWhatsAppUrl(created, activeTenant);
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    window.open(buildWhatsAppUrl(created, activeTenant), '_blank', 'noopener,noreferrer');
   };
 
-  // Gestos táctiles Hero
+  // Pedido demo en 1 clic desde Cuenta Maestra para probar alerta sonora y KDS en vivo
+  const handleCreateDemoOrder = () => {
+    const sample = visibleCatalog[0] ?? products[0];
+    if (!sample) return;
+    const created = createNewOrder(activeTenant.slug, {
+      customerName: 'Cliente Demo QR',
+      customerPhone: '76264631',
+      modality: 'llevar',
+      pickupTime: 'En 20 minutos',
+      deliveryAddress: 'Av. Principal #210 (Ref. frente a la plaza)',
+      deliveryMapLink: buildGoogleMapsLink(-17.7833, -63.1821),
+      paymentMethod: 'qr',
+      generalNote: 'Pedido de prueba en vivo',
+      items: [
+        {
+          lineId: `demo-${Date.now()}`,
+          productId: sample.id,
+          title: sample.title,
+          image: sample.image,
+          basePriceBs: sample.priceBs,
+          extrasPriceBs: 3,
+          unitPriceBs: sample.priceBs + 3,
+          qty: 1,
+          customization: {
+            cut: 'Pecho',
+            preparation: 'Picante Crocante',
+            side: 'Papas + Arroz con Queso',
+            sauces: ['Llajua Casera', 'Mayonesa'],
+            extraIds: ['extra-llajua'],
+            note: 'Bien crocante',
+          },
+        },
+      ],
+      subtotalBs: sample.priceBs + 3,
+      discountBs: 0,
+      totalBs: sample.priceBs + 3,
+    });
+    setOrders(loadTenantOrders(activeTenant.slug));
+    if (soundEnabled) playKitchenChime();
+    triggerToast(`¡Nueva comanda #${created.folio} recibida!`);
+  };
+
   const handleHeroPointerDown = (e: PointerEvent) => {
     dragStartX.current = e.clientX;
   };
@@ -544,12 +675,18 @@ export function App() {
     activeTab === 'menu' ||
     activeCategory !== 'all' ||
     Boolean(searchQuery.trim()) ||
-    quickFilter !== 'all';
+    quickFilter !== 'all' ||
+    sortBy !== 'featured';
+
+  const safeMapPreviewUrl = isSafeHttpUrl(deliveryMapLink)
+    ? deliveryMapLink.trim()
+    : deliveryCoords
+    ? buildGoogleMapsLink(deliveryCoords.lat, deliveryCoords.lng)
+    : '';
 
   return (
     <div className="app-shell" style={tenantThemeStyle}>
       <div className="app-container">
-        {/* Aviso si el local está cerrado desde Cuenta Maestra */}
         {!activeTenant.isOpen && activeTab !== 'master' && (
           <div className="store-closed-banner" role="alert">
             <span>
@@ -577,7 +714,6 @@ export function App() {
             />
           </div>
 
-          {/* Navegación rápida integrada en PC / Smart TV */}
           <nav className="desktop-top-nav" aria-label="Navegación de escritorio">
             <button
               type="button"
@@ -586,6 +722,7 @@ export function App() {
                 setActiveTab('home');
                 setShowAllCombos(false);
                 setActiveCategory('all');
+                setQuickFilter('all');
               }}
             >
               <Home size={16} /> Inicio
@@ -632,7 +769,7 @@ export function App() {
                 {modality === 'mesa'
                   ? `Mesa #${tableNumber}`
                   : modality === 'llevar'
-                  ? 'Para Llevar'
+                  ? 'Para llevar'
                   : 'Delivery'}
               </span>
             </button>
@@ -684,9 +821,14 @@ export function App() {
               setActiveSlug(created.slug);
               triggerToast(`Nueva pollería creada: ${created.name}`);
             }}
+            onDeleteTenant={(slug) => {
+              const next = deleteTenant(slug);
+              setTenants(next);
+              setActiveSlug(next[0]?.slug ?? 'krokante');
+              triggerToast('Local eliminado correctamente');
+            }}
             onUpdateTenant={(next) => {
-              const updatedList = saveTenant(next);
-              setTenants(updatedList);
+              setTenants(saveTenant(next));
             }}
             onUpdateProducts={(next) => {
               setProducts(next);
@@ -696,6 +838,7 @@ export function App() {
               setOrders(updateOrderStatus(activeTenant.slug, orderId, nextStatus));
               triggerToast(`Comanda movida a: ${getStatusLabel(nextStatus)}`);
             }}
+            onCreateDemoOrder={handleCreateDemoOrder}
             onSimulateTableScan={(tbl) => {
               if (tbl) {
                 setModality('mesa');
@@ -747,16 +890,17 @@ export function App() {
                       value={tableNumber}
                       onChange={(e) => setTableNumber(Number(e.target.value))}
                     >
-                      {Array.from({ length: 15 }, (_, i) => i + 1).map((n) => (
-                        <option key={n} value={n}>
-                          Mesa #{n}
-                        </option>
-                      ))}
+                      {Array.from({ length: activeTenant.tableCount }, (_, i) => i + 1).map(
+                        (n) => (
+                          <option key={n} value={n}>
+                            Mesa #{n}
+                          </option>
+                        )
+                      )}
                     </select>
                   )}
                 </div>
 
-                {/* Selector rápido multi-negocio para demo */}
                 <div className="demo-tenant-chip">
                   <span>Local:</span>
                   <select
@@ -798,8 +942,10 @@ export function App() {
 
                 <button
                   type="button"
-                  className={`filter-btn ${quickFilter !== 'all' ? 'is-active' : ''}`}
-                  aria-label="Filtrar platos"
+                  className={`filter-btn ${
+                    quickFilter !== 'all' || sortBy !== 'featured' ? 'is-active' : ''
+                  }`}
+                  aria-label="Filtrar y ordenar platos"
                   onClick={() => setFilterOpen(true)}
                 >
                   <SlidersHorizontal size={20} strokeWidth={2} />
@@ -811,6 +957,8 @@ export function App() {
             <section
               className="hero-banner"
               aria-label="Promoción destacada"
+              onMouseEnter={() => setHeroPaused(true)}
+              onMouseLeave={() => setHeroPaused(false)}
               onPointerDown={handleHeroPointerDown}
               onPointerUp={handleHeroPointerUp}
             >
@@ -855,6 +1003,31 @@ export function App() {
                   </span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                className="hero-arrow-btn is-prev"
+                aria-label="Diapositiva anterior"
+                onClick={() =>
+                  setHeroIndex(
+                    (prev) =>
+                      (prev - 1 + DEFAULT_HERO_SLIDES.length) %
+                      DEFAULT_HERO_SLIDES.length
+                  )
+                }
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <button
+                type="button"
+                className="hero-arrow-btn is-next"
+                aria-label="Siguiente diapositiva"
+                onClick={() =>
+                  setHeroIndex((prev) => (prev + 1) % DEFAULT_HERO_SLIDES.length)
+                }
+              >
+                <ChevronRight size={18} />
+              </button>
 
               <div className="hero-dots" role="tablist" aria-label="Diapositivas">
                 {DEFAULT_HERO_SLIDES.map((slide, idx) => (
@@ -915,7 +1088,9 @@ export function App() {
             <section aria-labelledby="combos-populares-heading">
               <div className="section-header">
                 <h2 id="combos-populares-heading" className="section-title">
-                  {activeTab === 'menu' || showAllCombos
+                  {quickFilter === 'favorites'
+                    ? `Tus Favoritos (${filteredProducts.length})`
+                    : activeTab === 'menu' || showAllCombos
                     ? 'Menú Completo'
                     : 'Combos Populares'}
                 </h2>
@@ -926,6 +1101,7 @@ export function App() {
                     const nextShowAll = !showAllCombos;
                     setShowAllCombos(nextShowAll);
                     setActiveCategory('all');
+                    setQuickFilter('all');
                     if (!nextShowAll && activeTab === 'menu') setActiveTab('home');
                   }}
                 >
@@ -935,12 +1111,18 @@ export function App() {
               </div>
             </section>
 
-            {/* TARJETAS DE COMBOS (PORCIONES + TIEMPO EN LUGAR DE CALORÍAS/RESEÑAS) */}
+            {/* TARJETAS DE COMBOS */}
             {filteredProducts.length === 0 ? (
               <div className="empty-state-card">
-                <p className="empty-state-title">No encontramos platos con ese filtro</p>
+                <p className="empty-state-title">
+                  {quickFilter === 'favorites'
+                    ? 'Aún no guardaste platos favoritos'
+                    : 'No encontramos platos con ese filtro'}
+                </p>
                 <p className="empty-state-desc">
-                  Restablece la búsqueda para explorar todas las cubetas y combos.
+                  {quickFilter === 'favorites'
+                    ? 'Toca el corazón en cualquier plato para encontrarlo rápido.'
+                    : 'Restablece la búsqueda para explorar todas las cubetas y combos.'}
                 </p>
                 <button
                   type="button"
@@ -949,6 +1131,7 @@ export function App() {
                     setSearchQuery('');
                     setActiveCategory('all');
                     setQuickFilter('all');
+                    setSortBy('featured');
                   }}
                 >
                   Mostrar Todo el Menú
@@ -956,9 +1139,7 @@ export function App() {
               </div>
             ) : (
               <div
-                className={`combos-grid ${
-                  isExpandedGrid ? 'is-expanded-catalog' : ''
-                }`}
+                className={`combos-grid ${isExpandedGrid ? 'is-expanded-catalog' : ''}`}
               >
                 {filteredProducts.map((product, index) => {
                   const liked = Boolean(likedIds[product.id]);
@@ -1007,7 +1188,10 @@ export function App() {
                         className="combo-img-btn"
                         aria-label={`Personalizar ${product.title}`}
                         disabled={soldOut}
-                        onClick={() => setCustomizingProduct(product)}
+                        onClick={() => {
+                          setEditingCartLine(null);
+                          setCustomizingProduct(product);
+                        }}
                       >
                         <img
                           src={product.image}
@@ -1022,7 +1206,10 @@ export function App() {
                         type="button"
                         className="combo-title-btn"
                         disabled={soldOut}
-                        onClick={() => setCustomizingProduct(product)}
+                        onClick={() => {
+                          setEditingCartLine(null);
+                          setCustomizingProduct(product);
+                        }}
                       >
                         <h3 className="combo-title" title={displayTitle}>
                           {displayTitle}
@@ -1031,7 +1218,6 @@ export function App() {
 
                       <p className="combo-subtitle">{product.subtitle}</p>
 
-                      {/* Localización real: Porciones + Tiempo de entrega */}
                       <div className="combo-meta-local">
                         <span className="meta-inline-item">
                           <Users size={11} /> {product.portions}
@@ -1048,7 +1234,10 @@ export function App() {
                             <button
                               type="button"
                               className="combo-customize-link"
-                              onClick={() => setCustomizingProduct(product)}
+                              onClick={() => {
+                                setEditingCartLine(null);
+                                setCustomizingProduct(product);
+                              }}
                             >
                               Elegir presa
                             </button>
@@ -1070,7 +1259,7 @@ export function App() {
               </div>
             )}
 
-            {/* BANNER OFERTA EXCLUSIVA DINÁMICO DESDE CUENTA MAESTRA */}
+            {/* BANNER OFERTA EXCLUSIVA */}
             {activeTenant.promo.enabled && (
               <section
                 className="offer-banner"
@@ -1207,19 +1396,37 @@ export function App() {
         </nav>
       </div>
 
-      {/* MODAL DETALLE Y MODIFICADORES DE PLATO (Presa, Guarnición, Salsas, Extras) */}
+      {/* MODAL DETALLE Y EDICIÓN DE PLATO */}
       {customizingProduct && (
         <DishCustomizerModal
           product={customizingProduct}
-          onClose={() => setCustomizingProduct(null)}
-          onConfirm={(product, qty, customization, extrasUnitBs) => {
-            addLineToCart(product, qty, customization, extrasUnitBs);
+          initialQty={editingCartLine?.qty}
+          initialCustomization={editingCartLine?.customization}
+          isEditing={Boolean(editingCartLine)}
+          onClose={() => {
             setCustomizingProduct(null);
+            setEditingCartLine(null);
+          }}
+          onConfirm={(product, qty, customization, extrasUnitBs) => {
+            if (editingCartLine) {
+              replaceCartLine(
+                editingCartLine.lineId,
+                product,
+                qty,
+                customization,
+                extrasUnitBs
+              );
+              setCartOpen(true);
+            } else {
+              addLineToCart(product, qty, customization, extrasUnitBs);
+            }
+            setCustomizingProduct(null);
+            setEditingCartLine(null);
           }}
         />
       )}
 
-      {/* MODAL TU PEDIDO — FLUJO REAL DE POLLERÍA (Modalidad + GPS + Pago QR + Comprobante + WhatsApp) */}
+      {/* MODAL TU PEDIDO — GPS / Link Exacto en Para llevar Y Delivery + QR + WhatsApp */}
       {cartOpen && (
         <div className="modal-backdrop" onClick={() => setCartOpen(false)}>
           <div
@@ -1237,14 +1444,30 @@ export function App() {
                 </span>
                 <h3 className="sheet-title">Tu Pedido ({totalCartItems})</h3>
               </div>
-              <button
-                type="button"
-                className="sheet-close-btn"
-                aria-label="Cerrar pedido"
-                onClick={() => setCartOpen(false)}
-              >
-                <X size={18} />
-              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    className="sheet-close-btn"
+                    title="Vaciar carrito"
+                    aria-label="Vaciar carrito"
+                    onClick={() => {
+                      setCart([]);
+                      triggerToast('Carrito vaciado');
+                    }}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="sheet-close-btn"
+                  aria-label="Cerrar pedido"
+                  onClick={() => setCartOpen(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             {cart.length === 0 ? (
@@ -1295,9 +1518,25 @@ export function App() {
                             .filter(Boolean)
                             .join(' • ')}
                         </p>
-                        <p className="cart-row-price">
-                          {formatBs(entry.unitPriceBs * entry.qty)}
-                        </p>
+                        <div className="cart-row-bottom-meta">
+                          <p className="cart-row-price">
+                            {formatBs(entry.unitPriceBs * entry.qty)}
+                          </p>
+                          <button
+                            type="button"
+                            className="edit-line-btn"
+                            onClick={() => {
+                              const found = products.find((p) => p.id === entry.productId);
+                              if (found) {
+                                setCartOpen(false);
+                                setEditingCartLine(entry);
+                                setCustomizingProduct(found);
+                              }
+                            }}
+                          >
+                            <Pencil size={11} /> Editar
+                          </button>
+                        </div>
                       </div>
                       <div className="qty-controls">
                         <button
@@ -1322,7 +1561,7 @@ export function App() {
                   ))}
                 </div>
 
-                {/* BLOQUE 1: Modalidad (En mesa auto-QR, Para llevar, Delivery con pin GPS) */}
+                {/* BLOQUE 1: Modalidad + GPS / Link exacto en Para llevar Y Delivery */}
                 <div className="checkout-form-card">
                   <span className="eyebrow-tag">1. MODALIDAD DE ENTREGA</span>
                   <div className="choice-chips-wrap">
@@ -1347,7 +1586,7 @@ export function App() {
                       }`}
                       onClick={() => setModality('delivery')}
                     >
-                      <Bike size={13} /> Delivery
+                      <Bike size={13} /> Delivery (+{formatBs(activeTenant.deliveryFeeBs)})
                     </button>
                   </div>
 
@@ -1373,7 +1612,10 @@ export function App() {
                           value={tableNumber}
                           onChange={(e) => setTableNumber(Number(e.target.value))}
                         >
-                          {Array.from({ length: 15 }, (_, i) => i + 1).map((n) => (
+                          {Array.from(
+                            { length: activeTenant.tableCount },
+                            (_, i) => i + 1
+                          ).map((n) => (
                             <option key={n} value={n}>
                               Mesa #{n}
                             </option>
@@ -1395,38 +1637,93 @@ export function App() {
                     )}
                   </div>
 
-                  {modality === 'delivery' && (
+                  {modality === 'llevar' && (
+                    <label className="form-field-label">
+                      <span>Hora estimada de recojo</span>
+                      <select
+                        className="form-text-input"
+                        value={pickupTime}
+                        onChange={(e) => setPickupTime(e.target.value)}
+                      >
+                        {PICKUP_TIME_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {/* GPS y Link de Google Maps disponibles en PARA LLEVAR (opcional) y DELIVERY (obligatorio) */}
+                  {(modality === 'delivery' || modality === 'llevar') && (
                     <div className="delivery-gps-box">
                       <label className="form-field-label">
-                        <span>Dirección o Referencia *</span>
+                        <span>
+                          {modality === 'delivery'
+                            ? 'Dirección exacta o referencia *'
+                            : 'Tu dirección o referencia (opcional, si requieres envío)'}
+                        </span>
                         <input
                           type="text"
                           className="form-text-input"
-                          placeholder="Zona, calle, número de casa..."
+                          placeholder="Zona, calle, N° de casa, color de portón..."
                           value={deliveryAddress}
                           maxLength={110}
                           onChange={(e) => setDeliveryAddress(e.target.value)}
                         />
                       </label>
-                      <button
-                        type="button"
-                        className="secondary-warm-btn"
-                        onClick={handleCaptureGps}
-                      >
-                        <MapPin size={14} />
+
+                      <label className="form-field-label">
                         <span>
-                          {gpsLoading
-                            ? 'Obteniendo GPS...'
-                            : deliveryCoords
-                            ? `Pin GPS listo (${deliveryCoords.lat}, ${deliveryCoords.lng})`
-                            : 'Adjuntar mi ubicación GPS'}
+                          Link de Google Maps / Ubicación exacta{' '}
+                          {modality === 'llevar' ? '(opcional)' : '(recomendado)'}
                         </span>
-                      </button>
+                        <div className="map-link-input-row">
+                          <Link2 size={15} className="map-link-icon" />
+                          <input
+                            type="url"
+                            className="form-text-input with-left-icon"
+                            placeholder="https://maps.app.goo.gl/... o usa GPS"
+                            value={deliveryMapLink}
+                            maxLength={220}
+                            onChange={(e) => setDeliveryMapLink(e.target.value)}
+                          />
+                        </div>
+                      </label>
+
+                      <div className="gps-buttons-row">
+                        <button
+                          type="button"
+                          className="secondary-warm-btn"
+                          style={{ flex: 1 }}
+                          onClick={handleCaptureGps}
+                        >
+                          <MapPin size={14} />
+                          <span>
+                            {gpsLoading
+                              ? 'Obteniendo GPS...'
+                              : deliveryCoords
+                              ? 'Actualizar mi GPS'
+                              : 'Usar mi ubicación GPS'}
+                          </span>
+                        </button>
+
+                        {safeMapPreviewUrl && (
+                          <a
+                            href={safeMapPreviewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="upload-chip-btn is-accent"
+                          >
+                            <ExternalLink size={13} /> Abrir mapa
+                          </a>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
 
-                {/* BLOQUE 2: Pago por QR Simple + Guardar QR + Subir comprobante opcional */}
+                {/* BLOQUE 2: Pago por QR Simple */}
                 <div className="checkout-form-card">
                   <span className="eyebrow-tag">2. MÉTODO DE PAGO</span>
                   <div className="choice-chips-wrap">
@@ -1520,7 +1817,6 @@ export function App() {
                   </label>
                 </div>
 
-                {/* Descuento Promo */}
                 {activeTenant.promo.enabled && (
                   <div className="promo-toggle-bar">
                     <span>Oferta {activeTenant.promo.discountPct}% DCTO</span>
@@ -1554,6 +1850,12 @@ export function App() {
                       <span>−{formatBs(discountBs)}</span>
                     </div>
                   )}
+                  {deliveryFeeBs > 0 && (
+                    <div className="summary-line">
+                      <span>Envío Delivery</span>
+                      <span>{formatBs(deliveryFeeBs)}</span>
+                    </div>
+                  )}
                   <div className="summary-line is-total">
                     <span>Total a Pagar</span>
                     <span>{formatBs(totalBs)}</span>
@@ -1566,7 +1868,6 @@ export function App() {
                   </p>
                 )}
 
-                {/* DOBLE CONFIRMACIÓN: Cocina KDS + WhatsApp */}
                 <button
                   type="submit"
                   className="checkout-primary-btn is-whatsapp"
@@ -1617,7 +1918,11 @@ export function App() {
             <p className="customizer-desc">
               Tu pedido ya ingresó en vivo a la pantalla de cocina de{' '}
               <strong>{activeTenant.name}</strong> y está listo para enviarse al
-              WhatsApp <strong>+{activeTenant.countryPrefix} {activeTenant.whatsappLocal}</strong>.
+              WhatsApp{' '}
+              <strong>
+                +{activeTenant.countryPrefix} {activeTenant.whatsappLocal}
+              </strong>
+              .
             </p>
 
             {(() => {
@@ -1698,7 +2003,7 @@ export function App() {
         </div>
       )}
 
-      {/* MENÚ LATERAL IZQUIERDO */}
+      {/* MENÚ LATERAL */}
       {drawerOpen && (
         <div
           className="modal-backdrop is-left-drawer"
@@ -1726,6 +2031,7 @@ export function App() {
               onClick={() => {
                 setActiveTab('home');
                 setShowAllCombos(false);
+                setQuickFilter('all');
                 setDrawerOpen(false);
               }}
             >
@@ -1739,11 +2045,26 @@ export function App() {
               onClick={() => {
                 setActiveTab('menu');
                 setShowAllCombos(true);
+                setQuickFilter('all');
                 setDrawerOpen(false);
               }}
             >
               <span>Menú Completo (Bs.)</span>
               <ArrowRight size={15} />
+            </button>
+
+            <button
+              type="button"
+              className="drawer-nav-item"
+              onClick={() => {
+                setActiveTab('home');
+                setQuickFilter('favorites');
+                setShowAllCombos(true);
+                setDrawerOpen(false);
+              }}
+            >
+              <span>Mis Favoritos ({likedCount})</span>
+              <Heart size={15} color="var(--brand-red)" />
             </button>
 
             <button
@@ -1759,7 +2080,7 @@ export function App() {
             </button>
 
             <div className="drawer-tenant-box">
-              <strong>Cambiar Pollería (Demo Multi-Tenant)</strong>
+              <strong>Cambiar Pollería (Multi-Tenant)</strong>
               {tenants.map((t) => (
                 <button
                   key={t.slug}
@@ -1799,19 +2120,19 @@ export function App() {
         </div>
       )}
 
-      {/* MODAL FILTROS RÁPIDOS */}
+      {/* MODAL FILTROS Y ORDENAMIENTO */}
       {filterOpen && (
         <div className="modal-backdrop" onClick={() => setFilterOpen(false)}>
           <div
             className="modal-panel"
             role="dialog"
             aria-modal="true"
-            aria-label="Filtros"
+            aria-label="Filtros y orden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sheet-grab-bar" />
             <div className="sheet-header">
-              <h3 className="sheet-title">Filtrar Menú</h3>
+              <h3 className="sheet-title">Filtrar y Ordenar Menú</h3>
               <button
                 type="button"
                 className="sheet-close-btn"
@@ -1820,29 +2141,67 @@ export function App() {
                 <X size={18} />
               </button>
             </div>
-            <div className="choice-chips-wrap">
-              {(
-                [
-                  { id: 'all', label: 'Todos los Platos' },
-                  { id: 'fast', label: 'Listo rápido (≤ 10 min)' },
-                  { id: 'spicy', label: 'Toque Picante' },
-                  { id: 'under50', label: 'Hasta Bs. 50' },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`choice-chip ${quickFilter === f.id ? 'is-selected' : ''}`}
-                  onClick={() => {
-                    setQuickFilter(f.id);
-                    if (f.id !== 'all') setShowAllCombos(true);
-                    setFilterOpen(false);
-                  }}
-                >
-                  {f.label}
-                </button>
-              ))}
+
+            <div className="customizer-group">
+              <span className="customizer-group-title">Mostrar</span>
+              <div className="choice-chips-wrap">
+                {(
+                  [
+                    { id: 'all', label: 'Todos los Platos' },
+                    { id: 'favorites', label: `Favoritos (${likedCount})` },
+                    { id: 'fast', label: 'Más rápidos (≤ 10 min)' },
+                    { id: 'spicy', label: 'Toque Picante' },
+                    { id: 'under50', label: 'Hasta Bs. 50' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`choice-chip ${quickFilter === f.id ? 'is-selected' : ''}`}
+                    onClick={() => {
+                      setQuickFilter(f.id);
+                      if (f.id !== 'all') setShowAllCombos(true);
+                    }}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            <div className="customizer-group">
+              <span className="customizer-group-title">Ordenar por</span>
+              <div className="choice-chips-wrap">
+                {(
+                  [
+                    { id: 'featured', label: 'Destacados' },
+                    { id: 'priceAsc', label: 'Menor precio (Bs.)' },
+                    { id: 'priceDesc', label: 'Mayor precio (Bs.)' },
+                    { id: 'fastest', label: 'Entrega más rápida' },
+                  ] as const
+                ).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`choice-chip ${sortBy === s.id ? 'is-selected' : ''}`}
+                    onClick={() => {
+                      setSortBy(s.id);
+                      if (s.id !== 'featured') setShowAllCombos(true);
+                    }}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="checkout-primary-btn"
+              onClick={() => setFilterOpen(false)}
+            >
+              Ver Resultados
+            </button>
           </div>
         </div>
       )}

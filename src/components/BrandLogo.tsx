@@ -13,6 +13,9 @@ export function BrandLogo({
   showGreeting = true,
   tableNumber = null,
 }: BrandLogoProps) {
+  const gradId = `krokanteBrandGrad-${tenant.slug}`;
+  const goldId = `krokanteGoldGrad-${tenant.slug}`;
+
   return (
     <div className="brand-identity">
       <div className="brand-emblem" aria-hidden="true">
@@ -23,38 +26,58 @@ export function BrandLogo({
             className="brand-emblem-photo"
           />
         ) : (
-          <svg viewBox="0 0 56 56" fill="none" className="brand-emblem-svg">
-            <rect
-              x="2"
-              y="2"
-              width="52"
-              height="52"
-              rx="15"
-              fill="var(--brand-red)"
-            />
+          <svg viewBox="0 0 64 64" fill="none" className="brand-emblem-svg">
+            <defs>
+              <linearGradient
+                id={gradId}
+                x1="6"
+                y1="4"
+                x2="58"
+                y2="60"
+                gradientUnits="userSpaceOnUse"
+              >
+                <stop offset="0%" stopColor="var(--brand-red)" />
+                <stop offset="100%" stopColor="var(--brand-red-deep)" />
+              </linearGradient>
+              <linearGradient
+                id={goldId}
+                x1="16"
+                y1="12"
+                x2="48"
+                y2="50"
+                gradientUnits="userSpaceOnUse"
+              >
+                <stop offset="0%" stopColor="#FDE68A" />
+                <stop offset="52%" stopColor="#F59E0B" />
+                <stop offset="100%" stopColor="#D97706" />
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="60" height="60" rx="17" fill={`url(#${gradId})`} />
             <rect
               x="4.5"
               y="4.5"
-              width="47"
-              height="47"
-              rx="12.5"
+              width="55"
+              height="55"
+              rx="14.5"
               stroke="#FFFFFF"
-              strokeOpacity="0.26"
+              strokeOpacity="0.24"
               strokeWidth="1.2"
             />
-            {/* Corona / Cresta Dorada */}
+            {/* Minimalist geometric flame-crown crest */}
             <path
-              d="M19.5 16.5L24.2 21L28 14.5L31.8 21L36.5 16.5L35 24H21L19.5 16.5Z"
-              fill="#FBBF24"
+              d="M32 11c1.8 4.4 5.5 7.4 7.7 11.4 1.3 2.4 2.1 5 2 7.8 2.4-1.5 3.9-4 4.1-7.2 3.1 3.7 4.9 8.2 4.9 13.1C50.7 45.4 42.4 52 32 52S13.3 45.4 13.3 36.1c0-6.5 3.4-11.8 8.7-15.4.1 3.1 1.4 5.5 3.4 7.2-.2-3.3.5-6.7 2.4-10.1C29.1 15.4 30.7 13.1 32 11Z"
+              fill={`url(#${goldId})`}
             />
-            {/* Emblema Pollería */}
+            {/* Precision chevron negative-space cutout */}
             <path
-              d="M28 25.5C34.2 25.5 39 29.9 39 35.4C39 40.8 34.3 44.5 28 44.5C21.7 44.5 17 40.8 17 35.4C17 29.9 21.8 25.5 28 25.5Z"
+              d="M32 27.5L39.6 38.8c.7 1.1.3 2.5-.8 3.2-2.1 1.4-4.4 2-6.8 2s-4.7-.6-6.8-2c-1.1-.7-1.5-2.1-.8-3.2L32 27.5Z"
+              fill="var(--brand-red-deep)"
+            />
+            {/* Clean golden-white peak emblem */}
+            <path
+              d="M27.2 39.2L32 32.1l4.8 7.1a8.2 8.2 0 0 1-9.6 0Z"
               fill="#FFF8F0"
             />
-            <circle cx="24.2" cy="33.5" r="1.8" fill="var(--brand-red-deep)" />
-            <circle cx="31.8" cy="33.5" r="1.8" fill="var(--brand-red-deep)" />
-            <path d="M28 35.2L31.4 38L28 40.5L24.6 38L28 35.2Z" fill="#EA580C" />
           </svg>
         )}
       </div>

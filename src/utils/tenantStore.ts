@@ -44,8 +44,11 @@ export interface OrderRecord {
   customerPhone: string;
   modality: OrderModality;
   tableNumber?: number;
+  pickupTime?: string;
   deliveryAddress?: string;
+  deliveryMapLink?: string;
   deliveryCoords?: { lat: number; lng: number };
+  deliveryFeeBs?: number;
   paymentMethod: PaymentMethod;
   paymentReceiptUrl?: string;
   generalNote?: string;
@@ -59,11 +62,47 @@ export interface OrderRecord {
 const TENANTS_KEY = 'krokante_saas_tenants_v2';
 const CATALOG_KEY_PREFIX = 'krokante_saas_catalog_v2_';
 const ORDERS_KEY_PREFIX = 'krokante_saas_orders_v2_';
+const LAST_ORDER_KEY_PREFIX = 'krokante_saas_last_order_v2_';
 const CHANNEL_NAME = 'krokante_saas_multitenant_v2';
 
 // Sanitización básica contra XSS (Skill: ciberseguridad)
 export function sanitizeText(raw: string, maxLen = 120): string {
   return raw.replace(/[<>{}[\]\\]/g, '').slice(0, maxLen);
+}
+
+// Validar URLs de mapas o enlaces externos seguros
+export function isSafeHttpUrl(raw?: string): boolean {
+  if (!raw) return false;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function buildGoogleMapsLink(lat: number, lng: number): string {
+  return `https://maps.google.com/?q=${lat},${lng}`;
+}
+
+export function loadLastOrderId(slug: string): string | null {
+  try {
+    return localStorage.getItem(`${LAST_ORDER_KEY_PREFIX}${slug}`);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastOrderId(slug: string, orderId: string | null): void {
+  try {
+    if (orderId) {
+      localStorage.setItem(`${LAST_ORDER_KEY_PREFIX}${slug}`, orderId);
+    } else {
+      localStorage.removeItem(`${LAST_ORDER_KEY_PREFIX}${slug}`);
+    }
+  } catch {
+    // noop
+  }
 }
 
 // Oscurece ligeramente un hex para gradientes dinámicos por tenant
@@ -173,14 +212,34 @@ export function loadTenants(): TenantConfig[] {
     }
     const parsed = JSON.parse(raw) as TenantConfig[];
     if (!Array.isArray(parsed) || parsed.length === 0) return SEED_TENANTS;
-    return parsed.map((t) =>
-      t.promo?.subtitle === 'Pidendo por el Menú QR'
-        ? { ...t, promo: { ...t.promo, subtitle: 'Pidiendo por el Menú QR' } }
-        : t
-    );
+    return parsed.map((t) => ({
+      ...t,
+      deliveryFeeBs: typeof t.deliveryFeeBs === 'number' ? t.deliveryFeeBs : 10,
+      tableCount: typeof t.tableCount === 'number' ? t.tableCount : 12,
+      promo:
+        t.promo?.subtitle === 'Pidendo por el Menú QR'
+          ? { ...t.promo, subtitle: 'Pidiendo por el Menú QR' }
+          : t.promo,
+    }));
   } catch {
     return SEED_TENANTS;
   }
+}
+
+export function deleteTenant(slug: string): TenantConfig[] {
+  const list = loadTenants();
+  if (list.length <= 1) return list;
+  const next = list.filter((t) => t.slug !== slug);
+  try {
+    localStorage.setItem(TENANTS_KEY, JSON.stringify(next));
+    localStorage.removeItem(`${CATALOG_KEY_PREFIX}${slug}`);
+    localStorage.removeItem(`${ORDERS_KEY_PREFIX}${slug}`);
+    localStorage.removeItem(`${LAST_ORDER_KEY_PREFIX}${slug}`);
+    broadcast('tenant_deleted', slug);
+  } catch {
+    // noop
+  }
+  return next;
 }
 
 export function saveTenant(updated: TenantConfig): TenantConfig[] {
@@ -219,6 +278,8 @@ export function createTenant(input: {
     whatsappLocal: input.whatsappLocal.replace(/\D/g, '') || '76264631',
     countryPrefix: '591',
     paymentBankLabel: `QR Simple • ${sanitizeText(input.name.trim(), 32)}`,
+    deliveryFeeBs: 10,
+    tableCount: 12,
     isOpen: true,
     masterPin: '1234',
     promo: {
@@ -536,13 +597,19 @@ export function buildWhatsAppOrderMessage(
   ];
   if (order.customerPhone) lines.push(`Celular: ${order.customerPhone}`);
   lines.push(`Modalidad: *${getModalityLabel(order)}*`);
-  if (order.modality === 'delivery' && order.deliveryAddress) {
-    lines.push(`Dirección: ${order.deliveryAddress}`);
+  if (order.modality === 'llevar' && order.pickupTime) {
+    lines.push(`Hora de recojo: ${order.pickupTime}`);
   }
-  if (order.deliveryCoords) {
-    lines.push(
-      `Ubicación GPS: https://maps.google.com/?q=${order.deliveryCoords.lat},${order.deliveryCoords.lng}`
-    );
+  if (order.deliveryAddress) {
+    lines.push(`Dirección / Ref.: ${order.deliveryAddress}`);
+  }
+  const effectiveMapUrl = isSafeHttpUrl(order.deliveryMapLink)
+    ? order.deliveryMapLink!.trim()
+    : order.deliveryCoords
+    ? buildGoogleMapsLink(order.deliveryCoords.lat, order.deliveryCoords.lng)
+    : '';
+  if (effectiveMapUrl) {
+    lines.push(`Ubicación GPS / Mapa: ${effectiveMapUrl}`);
   }
   lines.push(`Pago: *${getPaymentLabel(order.paymentMethod)}*`);
   if (order.paymentMethod === 'qr') {
@@ -577,6 +644,9 @@ export function buildWhatsAppOrderMessage(
   if (order.discountBs > 0) {
     lines.push(`Subtotal: ${formatBs(order.subtotalBs)}`);
     lines.push(`Descuento Promo: -${formatBs(order.discountBs)}`);
+  }
+  if (order.deliveryFeeBs && order.deliveryFeeBs > 0) {
+    lines.push(`Envío Delivery: ${formatBs(order.deliveryFeeBs)}`);
   }
   lines.push(`*TOTAL: ${formatBs(order.totalBs)}*`);
   if (order.generalNote) lines.push(`Nota general: ${order.generalNote}`);
@@ -616,4 +686,147 @@ export function playKitchenChime(): void {
   } catch {
     // noop
   }
+}
+
+// Escape HTML seguro para impresión de comanda térmica
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Imprimir ticket/comanda térmica (80mm / 58mm) lista para cocina
+export function printThermalTicket(order: OrderRecord, tenant: TenantConfig): void {
+  const win = window.open('', '_blank', 'width=360,height=640');
+  if (!win) return;
+  const dateStr = new Date(order.createdAt).toLocaleString('es-BO');
+  const mapUrl = isSafeHttpUrl(order.deliveryMapLink)
+    ? order.deliveryMapLink!
+    : order.deliveryCoords
+    ? buildGoogleMapsLink(order.deliveryCoords.lat, order.deliveryCoords.lng)
+    : '';
+
+  const itemsHtml = order.items
+    .map((item) => {
+      const c = item.customization;
+      const details = [
+        c.cut ? `Presa: ${c.cut}` : '',
+        c.preparation ? `Sabor: ${c.preparation}` : '',
+        c.side ? `Guarn.: ${c.side}` : '',
+        c.sauces.length ? `Salsas: ${c.sauces.join(', ')}` : '',
+        c.extraIds.length
+          ? `Extras: ${c.extraIds
+              .map((id) => EXTRA_OPTIONS.find((e) => e.id === id)?.label)
+              .filter(Boolean)
+              .join(', ')}`
+          : '',
+        c.note ? `NOTA: ${c.note}` : '',
+      ]
+        .filter(Boolean)
+        .map((d) => `<div style="font-size:11px;margin-left:10px;">- ${escapeHtml(d)}</div>`)
+        .join('');
+
+      return `<div style="margin:6px 0;border-bottom:1px dashed #ccc;padding-bottom:4px;">
+        <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:13px;">
+          <span>${item.qty}x ${escapeHtml(item.title)}</span>
+          <span>${formatBs(item.unitPriceBs * item.qty)}</span>
+        </div>
+        ${details}
+      </div>`;
+    })
+    .join('');
+
+  win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Comanda #${escapeHtml(order.folio)}</title>
+  <style>
+    body { font-family: 'Courier New', monospace; width: 280px; margin: 0 auto; padding: 10px; color: #111; }
+    h2, p { margin: 2px 0; text-align: center; }
+    hr { border: none; border-top: 1px dashed #111; margin: 8px 0; }
+    .row { display:flex; justify-content:space-between; font-size:12px; }
+    .total { font-size:16px; font-weight:bold; margin-top:4px; }
+    @media print { button { display:none; } }
+  </style></head><body>
+    <h2>${escapeHtml(tenant.name)}</h2>
+    <p style="font-size:12px;">COMANDA DE COCINA</p>
+    <p style="font-size:18px;font-weight:bold;">#${escapeHtml(order.folio)}</p>
+    <p style="font-size:11px;">${escapeHtml(dateStr)}</p>
+    <hr />
+    <div style="font-size:12px;">
+      <div><strong>Modalidad:</strong> ${escapeHtml(getModalityLabel(order))}</div>
+      ${order.pickupTime ? `<div><strong>Recojo:</strong> ${escapeHtml(order.pickupTime)}</div>` : ''}
+      <div><strong>Cliente:</strong> ${escapeHtml(order.customerName)}</div>
+      ${order.customerPhone ? `<div><strong>Cel:</strong> ${escapeHtml(order.customerPhone)}</div>` : ''}
+      ${order.deliveryAddress ? `<div><strong>Dir:</strong> ${escapeHtml(order.deliveryAddress)}</div>` : ''}
+      ${mapUrl ? `<div style="word-break:break-all;"><strong>Mapa:</strong> ${escapeHtml(mapUrl)}</div>` : ''}
+      <div><strong>Pago:</strong> ${escapeHtml(getPaymentLabel(order.paymentMethod))}</div>
+    </div>
+    <hr />
+    ${itemsHtml}
+    ${order.generalNote ? `<div style="font-size:12px;font-weight:bold;margin:6px 0;">NOTA: ${escapeHtml(order.generalNote)}</div>` : ''}
+    <div class="row"><span>Subtotal:</span><span>${formatBs(order.subtotalBs)}</span></div>
+    ${order.discountBs > 0 ? `<div class="row"><span>Descuento:</span><span>-${formatBs(order.discountBs)}</span></div>` : ''}
+    ${order.deliveryFeeBs && order.deliveryFeeBs > 0 ? `<div class="row"><span>Delivery:</span><span>${formatBs(order.deliveryFeeBs)}</span></div>` : ''}
+    <div class="row total"><span>TOTAL:</span><span>${formatBs(order.totalBs)}</span></div>
+    <hr />
+    <p style="font-size:10px;">WhatsApp: +${escapeHtml(tenant.countryPrefix)} ${escapeHtml(tenant.whatsappLocal)}</p>
+    <button onclick="window.print()" style="width:100%;padding:8px;margin-top:10px;font-weight:bold;">Imprimir Comanda</button>
+  </body></html>`);
+  win.document.close();
+}
+
+// Exportar arqueo / reporte diario de ventas a CSV (compatible Excel)
+export function exportOrdersCsv(orders: OrderRecord[], tenant: TenantConfig): void {
+  const header = [
+    'Folio',
+    'Fecha',
+    'Estado',
+    'Modalidad',
+    'Cliente',
+    'Celular',
+    'Direccion',
+    'Link_Mapa',
+    'Pago',
+    'Subtotal_Bs',
+    'Descuento_Bs',
+    'Delivery_Bs',
+    'Total_Bs',
+    'Productos',
+  ];
+
+  const rows = orders.map((o) => {
+    const mapUrl = isSafeHttpUrl(o.deliveryMapLink)
+      ? o.deliveryMapLink!
+      : o.deliveryCoords
+      ? buildGoogleMapsLink(o.deliveryCoords.lat, o.deliveryCoords.lng)
+      : '';
+    const prods = o.items.map((i) => `${i.qty}x ${i.title}`).join(' | ');
+    return [
+      o.folio,
+      new Date(o.createdAt).toLocaleString('es-BO'),
+      getStatusLabel(o.status),
+      getModalityLabel(o),
+      o.customerName,
+      o.customerPhone,
+      o.deliveryAddress ?? '',
+      mapUrl,
+      getPaymentLabel(o.paymentMethod),
+      o.subtotalBs.toFixed(2),
+      o.discountBs.toFixed(2),
+      (o.deliveryFeeBs ?? 0).toFixed(2),
+      o.totalBs.toFixed(2),
+      prods,
+    ]
+      .map((val) => `"${String(val).replace(/"/g, '""')}"`)
+      .join(',');
+  });
+
+  const csv = `\uFEFF${header.join(',')}\n${rows.join('\n')}`;
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ventas-${tenant.slug}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
 }

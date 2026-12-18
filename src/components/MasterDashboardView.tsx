@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
+  Ban,
   BellRing,
   CheckCircle2,
   ChefHat,
@@ -10,13 +11,19 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   ImagePlus,
   Lock,
   MessageCircle,
+  Pencil,
   Plus,
+  Printer,
   QrCode,
+  RotateCcw,
+  Search,
   ShieldCheck,
   Store,
+  Trash2,
   Upload,
   UtensilsCrossed,
   Volume2,
@@ -32,14 +39,19 @@ import {
   TenantConfig,
 } from '../data/menuData';
 import {
+  buildGoogleMapsLink,
   buildTenantUrl,
   buildWhatsAppUrl,
   compressImageFileToDataUrl,
+  exportOrdersCsv,
   getEffectivePaymentQrUrl,
   getModalityLabel,
   getPaymentLabel,
+  isSafeHttpUrl,
+  OrderModality,
   OrderRecord,
   OrderStatus,
+  printThermalTicket,
   sanitizeText,
 } from '../utils/tenantStore';
 
@@ -58,9 +70,11 @@ interface MasterDashboardViewProps {
     primaryColor: string;
     whatsappLocal: string;
   }) => void;
+  onDeleteTenant: (slug: string) => void;
   onUpdateTenant: (next: TenantConfig) => void;
   onUpdateProducts: (next: ProductItem[]) => void;
   onAdvanceStatus: (orderId: string, nextStatus: OrderStatus) => void;
+  onCreateDemoOrder: () => void;
   onSimulateTableScan: (tableNum: number | null) => void;
   onBackToMenu: () => void;
   onNotify: (msg: string) => void;
@@ -75,9 +89,11 @@ export function MasterDashboardView({
   onToggleSound,
   onSwitchTenant,
   onCreateTenant,
+  onDeleteTenant,
   onUpdateTenant,
   onUpdateProducts,
   onAdvanceStatus,
+  onCreateDemoOrder,
   onSimulateTableScan,
   onBackToMenu,
   onNotify,
@@ -92,6 +108,10 @@ export function MasterDashboardView({
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [activeTab, setActiveTab] = useState<MasterTab>('kds');
+
+  // Filtros KDS
+  const [kdsSearch, setKdsSearch] = useState('');
+  const [kdsModalityFilter, setKdsModalityFilter] = useState<OrderModality | 'todas'>('todas');
   const [showDelivered, setShowDelivered] = useState(false);
 
   // Modal comprobante QR
@@ -102,44 +122,52 @@ export function MasterDashboardView({
     totalBs: number;
   } | null>(null);
 
-  // Modal nuevo negocio (Multi-Tenant SaaS)
+  // Nuevo negocio
   const [showNewTenantForm, setShowNewTenantForm] = useState(false);
   const [newTenantName, setNewTenantName] = useState('');
   const [newTenantColor, setNewTenantColor] = useState('#15803d');
   const [newTenantWa, setNewTenantWa] = useState('76264631');
+  const [confirmDeleteTenant, setConfirmDeleteTenant] = useState(false);
 
-  // Formulario nuevo producto
-  const [showNewProductForm, setShowNewProductForm] = useState(false);
-  const [npTitle, setNpTitle] = useState('');
-  const [npSubtitle, setNpSubtitle] = useState('');
-  const [npPrice, setNpPrice] = useState('45');
-  const [npPortions, setNpPortions] = useState('1 pers.');
-  const [npPrepTime, setNpPrepTime] = useState('12 min');
-  const [npCategory, setNpCategory] = useState<CategoryId>('buckets');
-  const [npImage, setNpImage] = useState('/images/combo-bucket.jpg');
+  // Crear / Editar producto
+  const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
+  const [isCreatingProduct, setIsCreatingProduct] = useState(false);
+  const [confirmDeleteProdId, setConfirmDeleteProdId] = useState<string | null>(null);
 
-  // QR de mesas y QR general
+  // QR de mesas y bio
   const [selectedQrTable, setSelectedQrTable] = useState<number>(1);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [storePaymentQrUrl, setStorePaymentQrUrl] = useState<string>('');
 
   // Drafts de configuración local
   const [nameDraft, setNameDraft] = useState(activeTenant.name);
+  const [sloganDraft, setSloganDraft] = useState(activeTenant.slogan);
+  const [greetingDraft, setGreetingDraft] = useState(activeTenant.greeting);
   const [waDraft, setWaDraft] = useState(activeTenant.whatsappLocal);
   const [bankDraft, setBankDraft] = useState(activeTenant.paymentBankLabel);
+  const [deliveryFeeDraft, setDeliveryFeeDraft] = useState(String(activeTenant.deliveryFeeBs));
+  const [tableCountDraft, setTableCountDraft] = useState(String(activeTenant.tableCount));
+  const [pinDraft, setPinDraft] = useState(activeTenant.masterPin);
+
   const [promoTitleDraft, setPromoTitleDraft] = useState(activeTenant.promo.title);
   const [promoSubDraft, setPromoSubDraft] = useState(activeTenant.promo.subtitle);
-  const [promoPctDraft, setPromoPctDraft] = useState(
-    String(activeTenant.promo.discountPct)
-  );
+  const [promoPctDraft, setPromoPctDraft] = useState(String(activeTenant.promo.discountPct));
+  const [promoTargetDraft, setPromoTargetDraft] = useState(activeTenant.promo.targetProductId);
 
   useEffect(() => {
     setNameDraft(activeTenant.name);
+    setSloganDraft(activeTenant.slogan);
+    setGreetingDraft(activeTenant.greeting);
     setWaDraft(activeTenant.whatsappLocal);
     setBankDraft(activeTenant.paymentBankLabel);
+    setDeliveryFeeDraft(String(activeTenant.deliveryFeeBs));
+    setTableCountDraft(String(activeTenant.tableCount));
+    setPinDraft(activeTenant.masterPin);
     setPromoTitleDraft(activeTenant.promo.title);
     setPromoSubDraft(activeTenant.promo.subtitle);
     setPromoPctDraft(String(activeTenant.promo.discountPct));
+    setPromoTargetDraft(activeTenant.promo.targetProductId);
+    setConfirmDeleteTenant(false);
     getEffectivePaymentQrUrl(activeTenant).then(setStorePaymentQrUrl).catch(() => {});
   }, [activeTenant]);
 
@@ -174,7 +202,7 @@ export function MasterDashboardView({
         sessionStorage.setItem('krokante_master_unlocked_v2', '1');
       } catch {}
     } else {
-      setPinError('PIN incorrecto. Usa 1234 para ingresar a la Cuenta Maestra.');
+      setPinError(`PIN incorrecto. Usa ${activeTenant.masterPin} para ingresar.`);
     }
   };
 
@@ -186,26 +214,47 @@ export function MasterDashboardView({
     } catch {}
   };
 
+  const filteredOrders = useMemo(() => {
+    const q = kdsSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      const modOk = kdsModalityFilter === 'todas' || o.modality === kdsModalityFilter;
+      const searchOk =
+        !q ||
+        o.folio.toLowerCase().includes(q) ||
+        o.customerName.toLowerCase().includes(q) ||
+        (o.tableNumber ? `mesa ${o.tableNumber}`.includes(q) : false);
+      return modOk && searchOk;
+    });
+  }, [kdsModalityFilter, kdsSearch, orders]);
+
   const columns = useMemo(() => {
     return {
-      nuevo: orders.filter((o) => o.status === 'nuevo'),
-      preparando: orders.filter((o) => o.status === 'preparando'),
-      listo: orders.filter((o) => o.status === 'listo'),
-      entregado: orders.filter((o) => o.status === 'entregado'),
+      nuevo: filteredOrders.filter((o) => o.status === 'nuevo'),
+      preparando: filteredOrders.filter((o) => o.status === 'preparando'),
+      listo: filteredOrders.filter((o) => o.status === 'listo'),
+      entregado: filteredOrders.filter(
+        (o) => o.status === 'entregado' || o.status === 'cancelado'
+      ),
     };
-  }, [orders]);
+  }, [filteredOrders]);
 
   const stats = useMemo(() => {
     const valid = orders.filter((o) => o.status !== 'cancelado');
     const totalSales = valid.reduce((sum, o) => sum + o.totalBs, 0);
+    const qrSales = valid
+      .filter((o) => o.paymentMethod === 'qr')
+      .reduce((sum, o) => sum + o.totalBs, 0);
+    const activeCount = orders.filter(
+      (o) => o.status === 'nuevo' || o.status === 'preparando' || o.status === 'listo'
+    ).length;
     return {
       totalSales,
+      qrSales,
       count: valid.length,
       avg: valid.length > 0 ? totalSales / valid.length : 0,
-      activeCount:
-        columns.nuevo.length + columns.preparando.length + columns.listo.length,
+      activeCount,
     };
-  }, [columns, orders]);
+  }, [orders]);
 
   const elapsedLabel = (ts: number) => {
     const mins = Math.max(1, Math.floor((Date.now() - ts) / 60000));
@@ -244,63 +293,122 @@ export function MasterDashboardView({
     }
   };
 
-  // Descargar cartel PNG listo para imprimir (QR + nombre del local + mesa)
-  const handleDownloadPrintableQrPoster = () => {
-    if (!qrDataUrl) return;
+  const renderPosterCanvasForTable = async (tableNum: number): Promise<string> => {
+    const url = buildTenantUrl(activeTenant.slug, tableNum === 0 ? null : tableNum);
+    const dataUrl = await QRCode.toDataURL(url, {
+      width: 400,
+      margin: 2,
+      color: { dark: '#1B1715', light: '#FFFFFF' },
+    });
+
     const canvas = document.createElement('canvas');
     canvas.width = 720;
     canvas.height = 960;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return dataUrl;
 
     ctx.fillStyle = '#FAF4EC';
     ctx.fillRect(0, 0, 720, 960);
 
-    // Header band
     ctx.fillStyle = activeTenant.primaryColor;
-    ctx.fillRect(0, 0, 720, 175);
+    ctx.fillRect(0, 0, 720, 180);
 
     ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold 52px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(activeTenant.name.toUpperCase(), 360, 92);
 
-    ctx.font = '26px Arial, sans-serif';
+    ctx.font = '25px Arial, sans-serif';
     ctx.fillText(
-      selectedQrTable === 0
+      tableNum === 0
         ? 'MENÚ DIGITAL & PEDIDOS ONLINE'
-        : `MESA #${selectedQrTable} • PIDE DESDE TU CELULAR`,
+        : `MESA #${tableNum} • ESCANEA Y PIDE`,
       360,
       142
     );
 
-    const img = new Image();
-    img.onload = () => {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(130, 230, 460, 460);
-      ctx.drawImage(img, 160, 260, 400, 400);
+    await new Promise<void>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(130, 230, 460, 460);
+        ctx.drawImage(img, 160, 260, 400, 400);
+        resolve();
+      };
+      img.src = dataUrl;
+    });
 
-      ctx.fillStyle = '#1B1715';
-      ctx.font = 'bold 34px Arial, sans-serif';
-      ctx.fillText('Escanea el código QR', 360, 755);
+    ctx.fillStyle = '#1B1715';
+    ctx.font = 'bold 34px Arial, sans-serif';
+    ctx.fillText('Escanea el código QR', 360, 755);
 
-      ctx.fillStyle = '#4A423D';
-      ctx.font = '22px Arial, sans-serif';
-      ctx.fillText('Elige tus presas, salsas y paga por QR o efectivo.', 360, 800);
+    ctx.fillStyle = '#4A423D';
+    ctx.font = '22px Arial, sans-serif';
+    ctx.fillText('Elige tu presa, salsas y paga por QR o efectivo.', 360, 800);
 
-      ctx.fillStyle = activeTenant.primaryColor;
-      ctx.font = 'bold 20px Arial, sans-serif';
-      ctx.fillText(`WhatsApp: +${activeTenant.countryPrefix} ${activeTenant.whatsappLocal}`, 360, 865);
+    ctx.fillStyle = activeTenant.primaryColor;
+    ctx.font = 'bold 21px Arial, sans-serif';
+    ctx.fillText(
+      `WhatsApp: +${activeTenant.countryPrefix} ${activeTenant.whatsappLocal}`,
+      360,
+      865
+    );
 
-      const link = document.createElement('a');
-      link.download = `${activeTenant.slug}-qr-${
-        selectedQrTable === 0 ? 'bio-general' : `mesa-${selectedQrTable}`
-      }.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
-      onNotify('Cartel QR listo para imprimir descargado');
+    return canvas.toDataURL('image/png');
+  };
+
+  const handleDownloadPrintableQrPoster = async (tableNum = selectedQrTable) => {
+    const posterUrl = await renderPosterCanvasForTable(tableNum);
+    const link = document.createElement('a');
+    link.download = `${activeTenant.slug}-qr-${
+      tableNum === 0 ? 'bio-general' : `mesa-${tableNum}`
+    }.png`;
+    link.href = posterUrl;
+    link.click();
+    onNotify(`Cartel QR ${tableNum === 0 ? 'General' : `Mesa #${tableNum}`} descargado`);
+  };
+
+  const openCreateProductModal = () => {
+    setIsCreatingProduct(true);
+    setEditingProduct({
+      id: `prod-${Date.now()}`,
+      title: '',
+      subtitle: '',
+      priceBs: 45,
+      portions: '1 pers.',
+      prepTime: '12 min',
+      category: 'buckets',
+      image: '/images/combo-bucket.jpg',
+      badge: { text: 'NUEVO', tone: 'amber' },
+      spicy: false,
+      allowCustomization: true,
+      available: true,
+      hidden: false,
+    });
+  };
+
+  const handleSaveProductModal = () => {
+    if (!editingProduct || !editingProduct.title.trim()) {
+      onNotify('Escribe el nombre del plato');
+      return;
+    }
+    const clean: ProductItem = {
+      ...editingProduct,
+      title: sanitizeText(editingProduct.title.trim(), 46),
+      subtitle: sanitizeText(editingProduct.subtitle.trim(), 70) || 'Preparado al momento',
+      priceBs: Math.max(1, Number(editingProduct.priceBs) || 1),
+      portions: sanitizeText(editingProduct.portions.trim(), 18) || '1 pers.',
+      prepTime: sanitizeText(editingProduct.prepTime.trim(), 16) || '10 min',
     };
-    img.src = qrDataUrl;
+    if (isCreatingProduct) {
+      onUpdateProducts([clean, ...products]);
+      onNotify(`Plato "${clean.title}" publicado en el menú`);
+    } else {
+      onUpdateProducts(products.map((p) => (p.id === clean.id ? clean : p)));
+      onNotify(`Plato "${clean.title}" actualizado`);
+    }
+    setEditingProduct(null);
+    setIsCreatingProduct(false);
   };
 
   if (!unlocked) {
@@ -314,7 +422,7 @@ export function MasterDashboardView({
         <p className="master-gate-desc">
           Gestiona <strong>{activeTenant.name}</strong> y cambia entre múltiples
           pollerías desde un solo panel: Monitor de Cocina en 3 columnas, Editor de
-          Menú/Promos y Generador de QR por mesa.
+          Menú/Promos, Arqueo CSV y Generador de QR por mesa.
         </p>
 
         <form
@@ -328,7 +436,7 @@ export function MasterDashboardView({
             type="password"
             inputMode="numeric"
             className="form-text-input is-centered"
-            placeholder="PIN Maestro (1234)"
+            placeholder={`PIN Maestro (${activeTenant.masterPin})`}
             maxLength={8}
             value={pinInput}
             onChange={(e) => setPinInput(sanitizeText(e.target.value, 8))}
@@ -343,7 +451,7 @@ export function MasterDashboardView({
               className="secondary-warm-btn"
               onClick={() => handleUnlock(activeTenant.masterPin)}
             >
-              <ShieldCheck size={16} /> Acceso Rápido Demo (PIN 1234)
+              <ShieldCheck size={16} /> Acceso Rápido Demo (PIN {activeTenant.masterPin})
             </button>
           </div>
         </form>
@@ -351,153 +459,206 @@ export function MasterDashboardView({
     );
   }
 
-  const renderTicketCard = (order: OrderRecord) => (
-    <article
-      key={order.id}
-      className={`kds-ticket-card status-${order.status}`}
-    >
-      <div className="kds-ticket-head">
-        <div>
-          <span className="kds-folio">#{order.folio}</span>
-          <span className="kds-modality-badge">{getModalityLabel(order)}</span>
-        </div>
-        <span className="kds-timer">
-          <Clock size={12} /> {elapsedLabel(order.createdAt)}
-        </span>
-      </div>
+  const renderTicketCard = (order: OrderRecord) => {
+    const mapUrl = isSafeHttpUrl(order.deliveryMapLink)
+      ? order.deliveryMapLink!
+      : order.deliveryCoords
+      ? buildGoogleMapsLink(order.deliveryCoords.lat, order.deliveryCoords.lng)
+      : '';
 
-      <div className="kds-customer-box">
-        <div className="kds-modality-row">
-          <strong>{order.customerName}</strong>
-          <span className="kds-pay-tag">{getPaymentLabel(order.paymentMethod)}</span>
-        </div>
-        {order.customerPhone && (
-          <p className="kds-submeta">Cel: {order.customerPhone}</p>
-        )}
-        {order.modality === 'delivery' && order.deliveryAddress && (
-          <p className="kds-submeta">📍 {order.deliveryAddress}</p>
-        )}
-        {order.deliveryCoords && (
-          <a
-            href={`https://maps.google.com/?q=${order.deliveryCoords.lat},${order.deliveryCoords.lng}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="kds-map-link"
-          >
-            Ver pin GPS en Google Maps ↗
-          </a>
-        )}
-      </div>
-
-      <div className="kds-items-list">
-        {order.items.map((item) => (
-          <div key={item.lineId} className="kds-item-row">
-            <div className="kds-item-main">
-              <span className="kds-qty-pill">{item.qty}x</span>
-              <span className="kds-item-title">{item.title}</span>
-              <span className="kds-item-price">
-                {formatBs(item.unitPriceBs * item.qty)}
-              </span>
-            </div>
-            <div className="kds-item-specs">
-              {item.customization.cut && <span>• Presa: {item.customization.cut}</span>}
-              {item.customization.preparation && (
-                <span>• Sabor: {item.customization.preparation}</span>
-              )}
-              {item.customization.side && (
-                <span>• Guarnición: {item.customization.side}</span>
-              )}
-              {item.customization.sauces.length > 0 && (
-                <span>• Salsas: {item.customization.sauces.join(', ')}</span>
-              )}
-              {item.customization.extraIds.length > 0 && (
-                <span>
-                  • Extras:{' '}
-                  {item.customization.extraIds
-                    .map((id) => EXTRA_OPTIONS.find((e) => e.id === id)?.label)
-                    .filter(Boolean)
-                    .join(', ')}
-                </span>
-              )}
-              {item.customization.note && (
-                <span className="kds-kitchen-note">
-                  Nota: {item.customization.note}
-                </span>
-              )}
-            </div>
+    return (
+      <article
+        key={order.id}
+        className={`kds-ticket-card status-${order.status}`}
+      >
+        <div className="kds-ticket-head">
+          <div>
+            <span className="kds-folio">#{order.folio}</span>
+            <span className="kds-modality-badge">{getModalityLabel(order)}</span>
           </div>
-        ))}
-      </div>
-
-      {order.generalNote && (
-        <p className="kds-general-note">📝 {order.generalNote}</p>
-      )}
-
-      {order.paymentReceiptUrl && (
-        <button
-          type="button"
-          className="kds-receipt-btn"
-          onClick={() =>
-            setReceiptPreview({
-              folio: order.folio,
-              url: order.paymentReceiptUrl!,
-              customerName: order.customerName,
-              totalBs: order.totalBs,
-            })
-          }
-        >
-          <Eye size={14} /> Ver Comprobante QR adjunto
-        </button>
-      )}
-
-      <div className="kds-ticket-foot">
-        <div className="kds-total-row">
-          <span>Total</span>
-          <strong>{formatBs(order.totalBs)}</strong>
+          <span className="kds-timer">
+            <Clock size={12} /> {elapsedLabel(order.createdAt)}
+          </span>
         </div>
 
-        <div className="kds-actions-row">
-          {order.status === 'nuevo' && (
-            <button
-              type="button"
-              className="kds-action-btn is-cook"
-              onClick={() => onAdvanceStatus(order.id, 'preparando')}
-            >
-              <ChefHat size={14} /> En cocina
-            </button>
+        <div className="kds-customer-box">
+          <div className="kds-modality-row">
+            <strong>{order.customerName}</strong>
+            <span className="kds-pay-tag">{getPaymentLabel(order.paymentMethod)}</span>
+          </div>
+          {order.pickupTime && (
+            <p className="kds-submeta">
+              <strong>Recojo:</strong> {order.pickupTime}
+            </p>
           )}
-          {order.status === 'preparando' && (
-            <button
-              type="button"
-              className="kds-action-btn is-ready"
-              onClick={() => onAdvanceStatus(order.id, 'listo')}
-            >
-              <BellRing size={14} /> Marcar Listo
-            </button>
+          {order.customerPhone && (
+            <p className="kds-submeta">Cel: {order.customerPhone}</p>
           )}
-          {order.status === 'listo' && (
-            <button
-              type="button"
-              className="kds-action-btn is-done"
-              onClick={() => onAdvanceStatus(order.id, 'entregado')}
-            >
-              <CheckCircle2 size={14} /> Entregado
-            </button>
+          {order.deliveryAddress && (
+            <p className="kds-submeta">📍 {order.deliveryAddress}</p>
           )}
+          {mapUrl && (
+            <a
+              href={mapUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="kds-map-link"
+            >
+              Abrir dirección exacta en Maps ↗
+            </a>
+          )}
+        </div>
 
-          <a
-            href={buildWhatsAppUrl(order, activeTenant)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="kds-wa-link"
-            title="Abrir ticket en WhatsApp"
+        <div className="kds-items-list">
+          {order.items.map((item) => (
+            <div key={item.lineId} className="kds-item-row">
+              <div className="kds-item-main">
+                <span className="kds-qty-pill">{item.qty}x</span>
+                <span className="kds-item-title">{item.title}</span>
+                <span className="kds-item-price">
+                  {formatBs(item.unitPriceBs * item.qty)}
+                </span>
+              </div>
+              <div className="kds-item-specs">
+                {item.customization.cut && <span>• Presa: {item.customization.cut}</span>}
+                {item.customization.preparation && (
+                  <span>• Sabor: {item.customization.preparation}</span>
+                )}
+                {item.customization.side && (
+                  <span>• Guarnición: {item.customization.side}</span>
+                )}
+                {item.customization.sauces.length > 0 && (
+                  <span>• Salsas: {item.customization.sauces.join(', ')}</span>
+                )}
+                {item.customization.extraIds.length > 0 && (
+                  <span>
+                    • Extras:{' '}
+                    {item.customization.extraIds
+                      .map((id) => EXTRA_OPTIONS.find((e) => e.id === id)?.label)
+                      .filter(Boolean)
+                      .join(', ')}
+                  </span>
+                )}
+                {item.customization.note && (
+                  <span className="kds-kitchen-note">
+                    Nota: {item.customization.note}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {order.generalNote && (
+          <p className="kds-general-note">📝 {order.generalNote}</p>
+        )}
+
+        {order.paymentReceiptUrl && (
+          <button
+            type="button"
+            className="kds-receipt-btn"
+            onClick={() =>
+              setReceiptPreview({
+                folio: order.folio,
+                url: order.paymentReceiptUrl!,
+                customerName: order.customerName,
+                totalBs: order.totalBs,
+              })
+            }
           >
-            <MessageCircle size={14} />
-          </a>
+            <Eye size={14} /> Ver Comprobante QR adjunto
+          </button>
+        )}
+
+        <div className="kds-ticket-foot">
+          <div className="kds-total-row">
+            <span>Total</span>
+            <strong>{formatBs(order.totalBs)}</strong>
+          </div>
+
+          <div className="kds-actions-row">
+            {order.status === 'nuevo' && (
+              <button
+                type="button"
+                className="kds-action-btn is-cook"
+                onClick={() => onAdvanceStatus(order.id, 'preparando')}
+              >
+                <ChefHat size={14} /> En cocina
+              </button>
+            )}
+            {order.status === 'preparando' && (
+              <>
+                <button
+                  type="button"
+                  className="kds-icon-btn"
+                  title="Regresar a Nuevo"
+                  onClick={() => onAdvanceStatus(order.id, 'nuevo')}
+                >
+                  <RotateCcw size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="kds-action-btn is-ready"
+                  onClick={() => onAdvanceStatus(order.id, 'listo')}
+                >
+                  <BellRing size={14} /> Listo
+                </button>
+              </>
+            )}
+            {order.status === 'listo' && (
+              <>
+                <button
+                  type="button"
+                  className="kds-icon-btn"
+                  title="Regresar a Cocina"
+                  onClick={() => onAdvanceStatus(order.id, 'preparando')}
+                >
+                  <RotateCcw size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="kds-action-btn is-done"
+                  onClick={() => onAdvanceStatus(order.id, 'entregado')}
+                >
+                  <CheckCircle2 size={14} /> Entregar
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              className="kds-icon-btn"
+              title="Imprimir comanda térmica"
+              onClick={() => printThermalTicket(order, activeTenant)}
+            >
+              <Printer size={14} />
+            </button>
+
+            <a
+              href={buildWhatsAppUrl(order, activeTenant)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="kds-wa-link"
+              title="Abrir ticket en WhatsApp"
+            >
+              <MessageCircle size={14} />
+            </a>
+
+            {(order.status === 'nuevo' || order.status === 'preparando') && (
+              <button
+                type="button"
+                className="kds-icon-btn is-danger"
+                title="Cancelar comanda"
+                onClick={() => onAdvanceStatus(order.id, 'cancelado')}
+              >
+                <Ban size={14} />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
-    </article>
-  );
+      </article>
+    );
+  };
 
   return (
     <section className="master-dashboard" aria-label="Panel Cuenta Maestra">
@@ -551,11 +712,7 @@ export function MasterDashboardView({
             <span>{soundEnabled ? 'Alerta ON' : 'Silencio'}</span>
           </button>
 
-          <button
-            type="button"
-            className="master-tool-btn"
-            onClick={onBackToMenu}
-          >
+          <button type="button" className="master-tool-btn" onClick={onBackToMenu}>
             <Store size={15} /> Ver Menú
           </button>
 
@@ -565,7 +722,7 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* Creador rápido de nuevo negocio (Multi-tenant demo) */}
+      {/* Creador rápido de nuevo negocio */}
       {showNewTenantForm && (
         <form
           className="new-tenant-strip"
@@ -647,13 +804,50 @@ export function MasterDashboardView({
         </button>
       </div>
 
-      {/* =====================================================================
-          PESTAÑA 1: MONITOR DE COMANDAS KDS EN 3 COLUMNAS (Nuevo -> En cocina -> Listo)
-         ===================================================================== */}
+      {/* PESTAÑA 1: MONITOR KDS EN 3 COLUMNAS */}
       {activeTab === 'kds' && (
         <div className="kds-section">
+          <div className="kds-toolbar">
+            <label className="kds-search-box">
+              <Search size={15} />
+              <input
+                type="text"
+                placeholder="Buscar folio, cliente o mesa..."
+                value={kdsSearch}
+                onChange={(e) => setKdsSearch(e.target.value)}
+              />
+            </label>
+
+            <div className="choice-chips-wrap">
+              {(
+                [
+                  { id: 'todas', label: 'Todas' },
+                  { id: 'mesa', label: 'Mesa' },
+                  { id: 'llevar', label: 'Para llevar' },
+                  { id: 'delivery', label: 'Delivery' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`choice-chip ${kdsModalityFilter === m.id ? 'is-selected' : ''}`}
+                  onClick={() => setKdsModalityFilter(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="secondary-warm-btn"
+              onClick={onCreateDemoOrder}
+            >
+              <BellRing size={14} /> Simular pedido
+            </button>
+          </div>
+
           <div className="kds-kanban-grid">
-            {/* Columna 1: Nuevo */}
             <div className="kds-column col-nuevo">
               <div className="kds-col-header">
                 <h3>Nuevo</h3>
@@ -668,7 +862,6 @@ export function MasterDashboardView({
               </div>
             </div>
 
-            {/* Columna 2: En cocina */}
             <div className="kds-column col-preparando">
               <div className="kds-col-header">
                 <h3>En cocina</h3>
@@ -683,7 +876,6 @@ export function MasterDashboardView({
               </div>
             </div>
 
-            {/* Columna 3: Listo */}
             <div className="kds-column col-listo">
               <div className="kds-col-header">
                 <h3>Listo</h3>
@@ -706,7 +898,7 @@ export function MasterDashboardView({
                 className="secondary-warm-btn"
                 onClick={() => setShowDelivered((v) => !v)}
               >
-                {showDelivered ? 'Ocultar' : 'Ver'} pedidos entregados (
+                {showDelivered ? 'Ocultar' : 'Ver'} historial entregados/cancelados (
                 {columns.entregado.length})
               </button>
               {showDelivered && (
@@ -719,22 +911,31 @@ export function MasterDashboardView({
         </div>
       )}
 
-      {/* =====================================================================
-          PESTAÑA 2: EDITOR DE MENÚ, PROMOS Y CONFIGURACIÓN DEL LOCAL
-         ===================================================================== */}
+      {/* PESTAÑA 2: EDITOR DE MENÚ, PROMOS Y CONFIGURACIÓN DEL LOCAL */}
       {activeTab === 'menu' && (
         <div className="editor-stack">
-          {/* KPI rápidos de caja */}
+          {/* KPIs + Exportación CSV Arqueo de Caja */}
           <div className="kpi-cards-grid">
             <div className="kpi-stat-card">
               <span>Ventas del día</span>
               <strong>{formatBs(stats.totalSales)}</strong>
-              <small>{stats.count} pedidos registrados</small>
+              <small>
+                {stats.count} pedidos • QR: {formatBs(stats.qrSales)}
+              </small>
             </div>
             <div className="kpi-stat-card">
               <span>Ticket promedio</span>
               <strong>{formatBs(stats.avg)}</strong>
-              <small>En Bolivianos (Bs.)</small>
+              <button
+                type="button"
+                className="csv-export-btn"
+                onClick={() => {
+                  exportOrdersCsv(orders, activeTenant);
+                  onNotify('Reporte CSV de caja descargado');
+                }}
+              >
+                <FileSpreadsheet size={13} /> Exportar Arqueo CSV
+              </button>
             </div>
             <div className="kpi-stat-card">
               <span>Estado del local</span>
@@ -758,8 +959,8 @@ export function MasterDashboardView({
             </div>
           </div>
 
-          {/* Branding del Local + QR de Cobro + Promo Banner */}
           <div className="editor-panels-2">
+            {/* Identidad del Local, Delivery Fee, PIN y Cobro QR */}
             <form
               className="whatsapp-config-card"
               onSubmit={(e) => {
@@ -767,14 +968,19 @@ export function MasterDashboardView({
                 onUpdateTenant({
                   ...activeTenant,
                   name: sanitizeText(nameDraft, 32) || activeTenant.name,
+                  slogan: sanitizeText(sloganDraft, 70) || activeTenant.slogan,
+                  greeting: sanitizeText(greetingDraft, 50) || activeTenant.greeting,
                   whatsappLocal: waDraft.replace(/\D/g, '') || '76264631',
                   paymentBankLabel: sanitizeText(bankDraft, 70),
+                  deliveryFeeBs: Math.max(0, Number(deliveryFeeDraft) || 0),
+                  tableCount: Math.min(30, Math.max(1, Number(tableCountDraft) || 12)),
+                  masterPin: pinDraft.replace(/\D/g, '').slice(0, 8) || '1234',
                 });
                 onNotify('Configuración del local guardada');
               }}
             >
               <span className="eyebrow-tag">CONFIGURACIÓN MULTI-TENANT</span>
-              <h3 className="sheet-title">Identidad del Local y Cobro QR</h3>
+              <h3 className="sheet-title">Identidad, Delivery y Cobro QR</h3>
 
               <div className="checkout-grid-2">
                 <label className="form-field-label">
@@ -797,23 +1003,95 @@ export function MasterDashboardView({
                 </label>
               </div>
 
+              <div className="checkout-grid-2">
+                <label className="form-field-label">
+                  <span>Saludo superior</span>
+                  <input
+                    type="text"
+                    className="form-text-input"
+                    value={greetingDraft}
+                    onChange={(e) => setGreetingDraft(e.target.value)}
+                  />
+                </label>
+                <label className="form-field-label">
+                  <span>Eslogan</span>
+                  <input
+                    type="text"
+                    className="form-text-input"
+                    value={sloganDraft}
+                    onChange={(e) => setSloganDraft(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="checkout-grid-2">
+                <label className="form-field-label">
+                  <span>Costo Delivery (Bs.)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    className="form-text-input"
+                    value={deliveryFeeDraft}
+                    onChange={(e) => setDeliveryFeeDraft(e.target.value)}
+                  />
+                </label>
+                <label className="form-field-label">
+                  <span>N° mesas QR (1-30)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    className="form-text-input"
+                    value={tableCountDraft}
+                    onChange={(e) => setTableCountDraft(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="checkout-grid-2">
+                <label className="form-field-label">
+                  <span>PIN Cuenta Maestra</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    className="form-text-input"
+                    value={pinDraft}
+                    maxLength={8}
+                    onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, ''))}
+                  />
+                </label>
+                <label className="form-field-label">
+                  <span>Cuenta / banco QR</span>
+                  <input
+                    type="text"
+                    className="form-text-input"
+                    value={bankDraft}
+                    onChange={(e) => setBankDraft(e.target.value)}
+                  />
+                </label>
+              </div>
+
               <label className="form-field-label">
                 <span>Color primario de marca (CSS en vivo)</span>
                 <div className="color-picker-row">
-                  {['#d62027', '#c2410c', '#b45309', '#15803d', '#1d4ed8'].map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      className={`color-swatch ${
-                        activeTenant.primaryColor.toLowerCase() === hex
-                          ? 'is-selected'
-                          : ''
-                      }`}
-                      style={{ backgroundColor: hex }}
-                      aria-label={`Elegir color ${hex}`}
-                      onClick={() => onUpdateTenant({ ...activeTenant, primaryColor: hex })}
-                    />
-                  ))}
+                  {['#d62027', '#c2410c', '#b45309', '#15803d', '#1d4ed8', '#7e22ce'].map(
+                    (hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        className={`color-swatch ${
+                          activeTenant.primaryColor.toLowerCase() === hex
+                            ? 'is-selected'
+                            : ''
+                        }`}
+                        style={{ backgroundColor: hex }}
+                        aria-label={`Elegir color ${hex}`}
+                        onClick={() =>
+                          onUpdateTenant({ ...activeTenant, primaryColor: hex })
+                        }
+                      />
+                    )
+                  )}
                   <input
                     type="color"
                     aria-label="Color personalizado"
@@ -823,16 +1101,6 @@ export function MasterDashboardView({
                     }
                   />
                 </div>
-              </label>
-
-              <label className="form-field-label">
-                <span>Etiqueta de cuenta / banco para QR</span>
-                <input
-                  type="text"
-                  className="form-text-input"
-                  value={bankDraft}
-                  onChange={(e) => setBankDraft(e.target.value)}
-                />
               </label>
 
               <div className="upload-buttons-row">
@@ -868,16 +1136,38 @@ export function MasterDashboardView({
               {storePaymentQrUrl && (
                 <div className="qr-mini-preview-bar">
                   <img src={storePaymentQrUrl} alt="QR de cobro actual" width={48} height={48} />
-                  <span>QR Simple activo que verá el cliente al pagar.</span>
+                  <span>QR Simple activo en el checkout de clientes.</span>
                 </div>
               )}
 
-              <button type="submit" className="checkout-primary-btn">
-                Guardar Datos del Local
-              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="submit" className="checkout-primary-btn is-inline">
+                  Guardar Datos del Local
+                </button>
+                {tenants.length > 1 && (
+                  <button
+                    type="button"
+                    className="secondary-warm-btn"
+                    style={{ color: '#b91c1c' }}
+                    onClick={() => {
+                      if (confirmDeleteTenant) {
+                        onDeleteTenant(activeTenant.slug);
+                        setConfirmDeleteTenant(false);
+                      } else {
+                        setConfirmDeleteTenant(true);
+                      }
+                    }}
+                  >
+                    <Trash2 size={14} />
+                    <span>
+                      {confirmDeleteTenant ? 'Confirmar eliminar' : 'Eliminar local'}
+                    </span>
+                  </button>
+                )}
+              </div>
             </form>
 
-            {/* Editor del Banner de Descuento (ej. 30% DCTO) */}
+            {/* Editor del Banner de Descuento */}
             <form
               className="whatsapp-config-card"
               onSubmit={(e) => {
@@ -890,6 +1180,7 @@ export function MasterDashboardView({
                     title: sanitizeText(promoTitleDraft, 38),
                     subtitle: sanitizeText(promoSubDraft, 48),
                     discountPct: pct,
+                    targetProductId: promoTargetDraft,
                   },
                 });
                 onNotify(`Banner promocional actualizado (${pct}% DCTO)`);
@@ -940,7 +1231,7 @@ export function MasterDashboardView({
               </label>
 
               <label className="form-field-label">
-                <span>Porcentaje de descuento (%) aplicado en el carrito</span>
+                <span>Descuento (%) aplicado en el carrito</span>
                 <input
                   type="number"
                   min={0}
@@ -951,144 +1242,38 @@ export function MasterDashboardView({
                 />
               </label>
 
+              <label className="form-field-label">
+                <span>Plato que agrega el botón del banner</span>
+                <select
+                  className="form-text-input"
+                  value={promoTargetDraft}
+                  onChange={(e) => setPromoTargetDraft(e.target.value)}
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title} ({formatBs(p.priceBs)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
               <button type="submit" className="checkout-primary-btn">
                 Actualizar Banner y Descuento
               </button>
             </form>
           </div>
 
-          {/* Catálogo de Productos + Agregar Plato */}
+          {/* Catálogo de Productos */}
           <div className="section-header">
             <h3 className="section-title">Platos y Disponibilidad ({products.length})</h3>
             <button
               type="button"
               className="secondary-warm-btn"
-              onClick={() => setShowNewProductForm((v) => !v)}
+              onClick={openCreateProductModal}
             >
-              <Plus size={15} /> {showNewProductForm ? 'Cancelar' : 'Agregar Plato'}
+              <Plus size={15} /> Agregar Plato
             </button>
           </div>
-
-          {showNewProductForm && (
-            <form
-              className="whatsapp-config-card"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!npTitle.trim()) return;
-                const created: ProductItem = {
-                  id: `prod-${Date.now()}`,
-                  title: sanitizeText(npTitle.trim(), 40),
-                  subtitle: sanitizeText(npSubtitle.trim(), 60) || 'Recién preparado',
-                  priceBs: Math.max(1, Number(npPrice) || 25),
-                  portions: sanitizeText(npPortions.trim(), 16) || '1 pers.',
-                  prepTime: sanitizeText(npPrepTime.trim(), 16) || '10 min',
-                  category: npCategory,
-                  image: npImage,
-                  badge: { text: 'NUEVO', tone: 'amber' },
-                  allowCustomization: true,
-                  available: true,
-                  hidden: false,
-                };
-                onUpdateProducts([created, ...products]);
-                setNpTitle('');
-                setNpSubtitle('');
-                setShowNewProductForm(false);
-                onNotify(`Plato "${created.title}" publicado en el menú`);
-              }}
-            >
-              <div className="checkout-grid-2">
-                <label className="form-field-label">
-                  <span>Nombre del plato *</span>
-                  <input
-                    type="text"
-                    className="form-text-input"
-                    placeholder="Ej. Medio Pollo Económico"
-                    value={npTitle}
-                    onChange={(e) => setNpTitle(e.target.value)}
-                    required
-                  />
-                </label>
-                <label className="form-field-label">
-                  <span>Precio (Bs.) *</span>
-                  <input
-                    type="number"
-                    min={1}
-                    className="form-text-input"
-                    value={npPrice}
-                    onChange={(e) => setNpPrice(e.target.value)}
-                    required
-                  />
-                </label>
-              </div>
-              <div className="checkout-grid-2">
-                <label className="form-field-label">
-                  <span>Descripción corta</span>
-                  <input
-                    type="text"
-                    className="form-text-input"
-                    placeholder="4 presas + papas + arroz + llajua"
-                    value={npSubtitle}
-                    onChange={(e) => setNpSubtitle(e.target.value)}
-                  />
-                </label>
-                <label className="form-field-label">
-                  <span>Categoría</span>
-                  <select
-                    className="form-text-input"
-                    value={npCategory}
-                    onChange={(e) => setNpCategory(e.target.value as CategoryId)}
-                  >
-                    {DEFAULT_CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <div className="checkout-grid-2">
-                <label className="form-field-label">
-                  <span>Porciones</span>
-                  <input
-                    type="text"
-                    className="form-text-input"
-                    value={npPortions}
-                    onChange={(e) => setNpPortions(e.target.value)}
-                  />
-                </label>
-                <label className="form-field-label">
-                  <span>Tiempo estimado</span>
-                  <input
-                    type="text"
-                    className="form-text-input"
-                    value={npPrepTime}
-                    onChange={(e) => setNpPrepTime(e.target.value)}
-                  />
-                </label>
-              </div>
-              <div className="upload-buttons-row">
-                <label className="upload-chip-btn">
-                  <ImagePlus size={14} />
-                  <span>Subir Foto del Plato</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        const url = await compressImageFileToDataUrl(f, 480, 0.82);
-                        setNpImage(url);
-                      }
-                    }}
-                  />
-                </label>
-                <button type="submit" className="checkout-primary-btn is-inline">
-                  Publicar en el Menú
-                </button>
-              </div>
-            </form>
-          )}
 
           <div className="menu-admin-grid">
             {products.map((dish) => {
@@ -1145,9 +1330,7 @@ export function MasterDashboardView({
                           onClick={() =>
                             onUpdateProducts(
                               products.map((p) =>
-                                p.id === dish.id
-                                  ? { ...p, priceBs: p.priceBs + 2 }
-                                  : p
+                                p.id === dish.id ? { ...p, priceBs: p.priceBs + 2 } : p
                               )
                             )
                           }
@@ -1156,7 +1339,7 @@ export function MasterDashboardView({
                         </button>
                       </div>
 
-                      <div style={{ display: 'flex', gap: 5 }}>
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           className={`stock-pill-btn ${available ? '' : 'is-soldout'}`}
@@ -1170,6 +1353,19 @@ export function MasterDashboardView({
                         >
                           {available ? 'Disponible' : 'Agotado'}
                         </button>
+
+                        <button
+                          type="button"
+                          className="icon-tiny-btn"
+                          title="Editar detalles del plato"
+                          onClick={() => {
+                            setIsCreatingProduct(false);
+                            setEditingProduct({ ...dish });
+                          }}
+                        >
+                          <Pencil size={13} />
+                        </button>
+
                         <button
                           type="button"
                           className="icon-tiny-btn"
@@ -1184,6 +1380,26 @@ export function MasterDashboardView({
                         >
                           {hidden ? <EyeOff size={13} /> : <Eye size={13} />}
                         </button>
+
+                        <button
+                          type="button"
+                          className={`icon-tiny-btn ${
+                            confirmDeleteProdId === dish.id ? 'is-danger-fill' : ''
+                          }`}
+                          title="Eliminar plato"
+                          onClick={() => {
+                            if (confirmDeleteProdId === dish.id) {
+                              onUpdateProducts(products.filter((p) => p.id !== dish.id));
+                              setConfirmDeleteProdId(null);
+                              onNotify(`Plato "${dish.title}" eliminado`);
+                            } else {
+                              setConfirmDeleteProdId(dish.id);
+                              onNotify('Pulsa de nuevo el ícono para confirmar eliminar');
+                            }
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -1194,19 +1410,16 @@ export function MasterDashboardView({
         </div>
       )}
 
-      {/* =====================================================================
-          PESTAÑA 3: GENERADOR DE QR POR MESA + ENLACE BIO TIKTOK / WHATSAPP
-         ===================================================================== */}
+      {/* PESTAÑA 3: GENERADOR DE QR POR MESA + BIO */}
       {activeTab === 'qr' && (
         <div className="qr-studio-grid">
           <div className="qr-controls-card">
             <span className="eyebrow-tag">LISTO PARA IMPRIMIR</span>
             <h3 className="sheet-title">Generador de QR por Mesa y Bio</h3>
             <p className="customizer-desc">
-              Cada código QR apunta directo al menú de{' '}
-              <strong>{activeTenant.name}</strong> y autocompleta el número de mesa en
-              el pedido. Usa el <strong>QR General</strong> para tu biografía de
-              TikTok, Instagram o WhatsApp.
+              Cada código QR apunta directo al menú de <strong>{activeTenant.name}</strong>{' '}
+              y autocompleta el número de mesa. Usa el <strong>QR General</strong> para
+              tu biografía de TikTok, Instagram o WhatsApp.
             </p>
 
             <div className="qr-table-buttons">
@@ -1217,16 +1430,18 @@ export function MasterDashboardView({
               >
                 QR General (TikTok / WhatsApp)
               </button>
-              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((num) => (
-                <button
-                  key={num}
-                  type="button"
-                  className={`choice-chip ${selectedQrTable === num ? 'is-selected' : ''}`}
-                  onClick={() => setSelectedQrTable(num)}
-                >
-                  Mesa #{num}
-                </button>
-              ))}
+              {Array.from({ length: activeTenant.tableCount }, (_, idx) => idx + 1).map(
+                (num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    className={`choice-chip ${selectedQrTable === num ? 'is-selected' : ''}`}
+                    onClick={() => setSelectedQrTable(num)}
+                  >
+                    Mesa #{num}
+                  </button>
+                )
+              )}
             </div>
 
             <div className="qr-link-copy-box">
@@ -1266,7 +1481,7 @@ export function MasterDashboardView({
               <button
                 type="button"
                 className="checkout-primary-btn is-inline"
-                onClick={handleDownloadPrintableQrPoster}
+                onClick={() => handleDownloadPrintableQrPoster(selectedQrTable)}
               >
                 <Download size={15} /> Descargar Cartel PNG
               </button>
@@ -1284,7 +1499,196 @@ export function MasterDashboardView({
         </div>
       )}
 
-      {/* MODAL INSPECCIONAR COMPROBANTE QR */}
+      {/* MODAL EDITAR / CREAR PLATO */}
+      {editingProduct && (
+        <div className="modal-backdrop" onClick={() => setEditingProduct(null)}>
+          <div
+            className="modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={isCreatingProduct ? 'Nuevo plato' : 'Editar plato'}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sheet-grab-bar" />
+            <div className="sheet-header">
+              <h3 className="sheet-title">
+                {isCreatingProduct ? 'Agregar Nuevo Plato' : `Editar: ${editingProduct.title}`}
+              </h3>
+              <button
+                type="button"
+                className="sheet-close-btn"
+                onClick={() => setEditingProduct(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="checkout-form-card" style={{ marginTop: 0 }}>
+              <div className="checkout-grid-2">
+                <label className="form-field-label">
+                  <span>Nombre del plato *</span>
+                  <input
+                    type="text"
+                    className="form-text-input"
+                    value={editingProduct.title}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, title: e.target.value })
+                    }
+                  />
+                </label>
+                <label className="form-field-label">
+                  <span>Precio (Bs.) *</span>
+                  <input
+                    type="number"
+                    min={1}
+                    className="form-text-input"
+                    value={editingProduct.priceBs}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        priceBs: Number(e.target.value) || 0,
+                      })
+                    }
+                  />
+                </label>
+              </div>
+
+              <label className="form-field-label">
+                <span>Descripción corta</span>
+                <input
+                  type="text"
+                  className="form-text-input"
+                  value={editingProduct.subtitle}
+                  onChange={(e) =>
+                    setEditingProduct({ ...editingProduct, subtitle: e.target.value })
+                  }
+                />
+              </label>
+
+              <div className="checkout-grid-2">
+                <label className="form-field-label">
+                  <span>Porciones</span>
+                  <input
+                    type="text"
+                    className="form-text-input"
+                    value={editingProduct.portions}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, portions: e.target.value })
+                    }
+                  />
+                </label>
+                <label className="form-field-label">
+                  <span>Tiempo estimado</span>
+                  <input
+                    type="text"
+                    className="form-text-input"
+                    value={editingProduct.prepTime}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, prepTime: e.target.value })
+                    }
+                  />
+                </label>
+              </div>
+
+              <div className="checkout-grid-2">
+                <label className="form-field-label">
+                  <span>Categoría</span>
+                  <select
+                    className="form-text-input"
+                    value={editingProduct.category}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        category: e.target.value as CategoryId,
+                      })
+                    }
+                  >
+                    {DEFAULT_CATEGORIES.filter((c) => c.id !== 'all').map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field-label">
+                  <span>Etiqueta (opcional)</span>
+                  <input
+                    type="text"
+                    className="form-text-input"
+                    placeholder="MÁS VENDIDO / PROMO"
+                    value={editingProduct.badge?.text ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEditingProduct({
+                        ...editingProduct,
+                        badge: val
+                          ? { text: val, tone: editingProduct.badge?.tone ?? 'crimson' }
+                          : undefined,
+                      });
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div className="choice-chips-wrap">
+                <button
+                  type="button"
+                  className={`choice-chip ${editingProduct.spicy ? 'is-selected' : ''}`}
+                  onClick={() =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      spicy: !editingProduct.spicy,
+                    })
+                  }
+                >
+                  Picante {editingProduct.spicy ? '✓' : ''}
+                </button>
+                <button
+                  type="button"
+                  className={`choice-chip ${
+                    editingProduct.allowCustomization !== false ? 'is-selected' : ''
+                  }`}
+                  onClick={() =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      allowCustomization: editingProduct.allowCustomization === false,
+                    })
+                  }
+                >
+                  Permite elegir presa/extras{' '}
+                  {editingProduct.allowCustomization !== false ? '✓' : ''}
+                </button>
+                <label className="upload-chip-btn">
+                  <ImagePlus size={14} />
+                  <span>Cambiar Foto</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        const url = await compressImageFileToDataUrl(f, 480, 0.82);
+                        setEditingProduct({ ...editingProduct, image: url });
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+
+              <button
+                type="button"
+                className="checkout-primary-btn"
+                onClick={handleSaveProductModal}
+              >
+                {isCreatingProduct ? 'Publicar Plato' : 'Guardar Cambios'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL COMPROBANTE QR */}
       {receiptPreview && (
         <div className="modal-backdrop" onClick={() => setReceiptPreview(null)}>
           <div

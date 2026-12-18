@@ -13,6 +13,9 @@ import { OrderItemCustomization, sanitizeText } from '../utils/tenantStore';
 
 interface DishCustomizerModalProps {
   product: ProductItem;
+  initialQty?: number;
+  initialCustomization?: OrderItemCustomization;
+  isEditing?: boolean;
   onClose: () => void;
   onConfirm: (
     product: ProductItem,
@@ -24,18 +27,24 @@ interface DishCustomizerModalProps {
 
 export function DishCustomizerModal({
   product,
+  initialQty = 1,
+  initialCustomization,
+  isEditing = false,
   onClose,
   onConfirm,
 }: DishCustomizerModalProps) {
-  const [qty, setQty] = useState(1);
-  const [cut, setCut] = useState<string>(CHICKEN_CUTS[0]);
+  const [qty, setQty] = useState(initialQty);
+  const [cut, setCut] = useState<string>(initialCustomization?.cut || CHICKEN_CUTS[0]);
   const [preparation, setPreparation] = useState<string>(
-    product.spicy ? 'Picante Crocante' : 'Original Dorado'
+    initialCustomization?.preparation ||
+      (product.spicy ? 'Picante Crocante' : 'Original Dorado')
   );
-  const [side, setSide] = useState<string>(SIDE_CHOICES[0]);
-  const [sauces, setSauces] = useState<string[]>(['Llajua Casera', 'Mayonesa']);
-  const [extraIds, setExtraIds] = useState<string[]>([]);
-  const [note, setNote] = useState('');
+  const [side, setSide] = useState<string>(initialCustomization?.side || SIDE_CHOICES[0]);
+  const [sauces, setSauces] = useState<string[]>(
+    initialCustomization?.sauces ?? ['Llajua Casera', 'Mayonesa']
+  );
+  const [extraIds, setExtraIds] = useState<string[]>(initialCustomization?.extraIds ?? []);
+  const [note, setNote] = useState(initialCustomization?.note ?? '');
 
   const toggleSauce = (sauce: string) => {
     setSauces((prev) =>
@@ -62,13 +71,15 @@ export function DishCustomizerModal({
         className="modal-panel"
         role="dialog"
         aria-modal="true"
-        aria-label={`Personalizar ${product.title}`}
+        aria-label={`${isEditing ? 'Editar' : 'Personalizar'} ${product.title}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sheet-grab-bar" />
         <div className="sheet-header">
           <div>
-            <span className="eyebrow-tag">PERSONALIZA TU PEDIDO</span>
+            <span className="eyebrow-tag">
+              {isEditing ? 'EDITAR EN TU PEDIDO' : 'PERSONALIZA TU PEDIDO'}
+            </span>
             <h3 className="sheet-title">{product.title}</h3>
           </div>
           <button
@@ -228,7 +239,7 @@ export function DishCustomizerModal({
           />
         </div>
 
-        {/* Footer Cantidad + Agregar */}
+        {/* Footer Cantidad + Confirmar */}
         <div className="customizer-footer">
           <div className="qty-stepper-lg">
             <button
@@ -270,7 +281,7 @@ export function DishCustomizerModal({
               );
             }}
           >
-            Agregar • {formatBs(lineTotalBs)}
+            {isEditing ? 'Guardar Cambios' : 'Agregar'} • {formatBs(lineTotalBs)}
           </button>
         </div>
       </div>

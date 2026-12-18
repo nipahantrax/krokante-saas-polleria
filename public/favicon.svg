@@ -1,21 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="18" fill="url(#g)" />
-  <path
-    d="M32 12c4.5 0 8.2 3.2 9 7.5 3.6-.4 6.8 2.2 7.2 5.8.3 2.7-1.1 5.2-3.4 6.5 1.5 3.8.5 8.3-2.6 11.1-2.8 2.5-6.5 3.6-10.2 3.6s-7.4-1.1-10.2-3.6c-3.1-2.8-4.1-7.3-2.6-11.1-2.3-1.3-3.7-3.8-3.4-6.5.4-3.6 3.6-6.2 7.2-5.8.8-4.3 4.5-7.5 9-7.5Z"
-    fill="#FFF7ED"
-  />
-  <path
-    d="M26 20l3 4 3-5 3 5 3-4 1.5 6.5h-15L26 20Z"
-    fill="#F59E0B"
-  />
-  <circle cx="27.5" cy="32" r="2.1" fill="#B91C1C" />
-  <circle cx="36.5" cy="32" r="2.1" fill="#B91C1C" />
-  <path d="M32 34.5l3.6 3-3.6 2.8-3.6-2.8 3.6-3Z" fill="#EA580C" />
-  <rect x="20" y="48" width="24" height="4.5" rx="2.25" fill="#FBBF24" />
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#E1252C" />
-      <stop offset="1" stop-color="#9F1117" />
+    <linearGradient id="bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E62A31" />
+      <stop offset="100%" stop-color="#9A0E14" />
+    </linearGradient>
+    <linearGradient id="gold" x1="16" y1="12" x2="48" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="52%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#D97706" />
     </linearGradient>
   </defs>
+  <rect x="2" y="2" width="60" height="60" rx="17" fill="url(#bg)" />
+  <rect x="4.5" y="4.5" width="55" height="55" rx="14.5" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.2" />
+  <!-- Minimalist geometric flame-crown emblem -->
+  <path
+    d="M32 11c1.8 4.4 5.5 7.4 7.7 11.4 1.3 2.4 2.1 5 2 7.8 2.4-1.5 3.9-4 4.1-7.2 3.1 3.7 4.9 8.2 4.9 13.1C50.7 45.4 42.4 52 32 52S13.3 45.4 13.3 36.1c0-6.5 3.4-11.8 8.7-15.4.1 3.1 1.4 5.5 3.4 7.2-.2-3.3.5-6.7 2.4-10.1C29.1 15.4 30.7 13.1 32 11Z"
+    fill="url(#gold)"
+  />
+  <!-- Crisp negative-space inner monogram chevron / crown cut -->
+  <path
+    d="M32 27.5L39.6 38.8c.7 1.1.3 2.5-.8 3.2-2.1 1.4-4.4 2-6.8 2s-4.7-.6-6.8-2c-1.1-.7-1.5-2.1-.8-3.2L32 27.5Z"
+    fill="#9A0E14"
+  />
+  <path
+    d="M27.2 39.2L32 32.1l4.8 7.1a8.2 8.2 0 0 1-9.6 0Z"
+    fill="#FFF8F0"
+  />
 </svg>

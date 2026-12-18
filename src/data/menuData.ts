@@ -74,10 +74,20 @@ export interface TenantConfig {
   countryPrefix: string;
   paymentQrUrl?: string;
   paymentBankLabel: string;
+  deliveryFeeBs: number;
+  tableCount: number;
   isOpen: boolean;
   masterPin: string;
   promo: PromoBannerConfig;
 }
+
+export const PICKUP_TIME_OPTIONS = [
+  'Lo antes posible (~15 min)',
+  'En 20 minutos',
+  'En 30 minutos',
+  'En 45 minutos',
+  'En 1 hora',
+] as const;
 
 export const CHICKEN_CUTS = [
   'Mixto (Pecho y Pierna)',
@@ -182,6 +192,8 @@ export const SEED_TENANTS: TenantConfig[] = [
     whatsappLocal: '76264631',
     countryPrefix: '591',
     paymentBankLabel: 'QR Simple • KROKANTE Pollería S.R.L.',
+    deliveryFeeBs: 10,
+    tableCount: 12,
     isOpen: true,
     masterPin: '1234',
     promo: {
@@ -206,6 +218,8 @@ export const SEED_TENANTS: TenantConfig[] = [
     whatsappLocal: '76264631',
     countryPrefix: '591',
     paymentBankLabel: 'QR Simple • Pollería Don Pepe (Titular: José Pepe)',
+    deliveryFeeBs: 8,
+    tableCount: 12,
     isOpen: true,
     masterPin: '1234',
     promo: {
