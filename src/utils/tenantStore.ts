@@ -1,0 +1,619 @@
+import QRCode from 'qrcode';
+import {
+  EXTRA_OPTIONS,
+  formatBs,
+  ProductItem,
+  SEED_PRODUCTS,
+  SEED_TENANTS,
+  slugifyName,
+  TenantConfig,
+} from '../data/menuData';
+
+export type OrderModality = 'mesa' | 'llevar' | 'delivery';
+export type PaymentMethod = 'qr' | 'efectivo' | 'tarjeta';
+export type OrderStatus = 'nuevo' | 'preparando' | 'listo' | 'entregado' | 'cancelado';
+
+export interface OrderItemCustomization {
+  cut: string;         // Presa: Pecho, Pierna, Entrepierna, Ala, Mixto
+  preparation: string; // Sabor: Original Dorado, Picante Crocante
+  side: string;        // Guarnición
+  sauces: string[];    // Salsas sin costo
+  extraIds: string[];  // Extras en Bs.
+  note: string;
+}
+
+export interface OrderLineItem {
+  lineId: string;
+  productId: string;
+  title: string;
+  image: string;
+  basePriceBs: number;
+  extrasPriceBs: number;
+  unitPriceBs: number;
+  qty: number;
+  customization: OrderItemCustomization;
+}
+
+export interface OrderRecord {
+  id: string;
+  tenantSlug: string;
+  folio: string;
+  createdAt: number;
+  updatedAt: number;
+  customerName: string;
+  customerPhone: string;
+  modality: OrderModality;
+  tableNumber?: number;
+  deliveryAddress?: string;
+  deliveryCoords?: { lat: number; lng: number };
+  paymentMethod: PaymentMethod;
+  paymentReceiptUrl?: string;
+  generalNote?: string;
+  items: OrderLineItem[];
+  subtotalBs: number;
+  discountBs: number;
+  totalBs: number;
+  status: OrderStatus;
+}
+
+const TENANTS_KEY = 'krokante_saas_tenants_v2';
+const CATALOG_KEY_PREFIX = 'krokante_saas_catalog_v2_';
+const ORDERS_KEY_PREFIX = 'krokante_saas_orders_v2_';
+const CHANNEL_NAME = 'krokante_saas_multitenant_v2';
+
+// Sanitización básica contra XSS (Skill: ciberseguridad)
+export function sanitizeText(raw: string, maxLen = 120): string {
+  return raw.replace(/[<>{}[\]\\]/g, '').slice(0, maxLen);
+}
+
+// Oscurece ligeramente un hex para gradientes dinámicos por tenant
+export function darkenHex(hex: string, amount = 0.18): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '#a51218';
+  const r = Math.max(0, Math.floor(parseInt(clean.slice(0, 2), 16) * (1 - amount)));
+  const g = Math.max(0, Math.floor(parseInt(clean.slice(2, 4), 16) * (1 - amount)));
+  const b = Math.max(0, Math.floor(parseInt(clean.slice(4, 6), 16) * (1 - amount)));
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return `rgba(214,32,39,${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+// Detección Multi-Tenant por URL path (/polleria-don-pepe) o query (?negocio=polleria-don-pepe)
+export function getTenantSlugFromUrl(availableTenants: TenantConfig[]): string {
+  if (typeof window === 'undefined') return 'krokante';
+  const params = new URLSearchParams(window.location.search);
+  const qSlug = params.get('negocio') || params.get('tenant');
+  if (qSlug) {
+    const clean = slugifyName(qSlug);
+    if (availableTenants.some((t) => t.slug === clean)) return clean;
+  }
+
+  const seg = window.location.pathname.split('/').filter(Boolean)[0];
+  if (seg && seg !== 'index.html') {
+    const clean = slugifyName(seg);
+    if (availableTenants.some((t) => t.slug === clean)) return clean;
+  }
+
+  return availableTenants[0]?.slug ?? 'krokante';
+}
+
+export function buildTenantUrl(slug: string, tableNumber?: number | null): string {
+  if (typeof window === 'undefined') {
+    return tableNumber
+      ? `https://krokante.app/${slug}?mesa=${tableNumber}`
+      : `https://krokante.app/${slug}`;
+  }
+  const base = `${window.location.origin}/?negocio=${encodeURIComponent(slug)}`;
+  return tableNumber ? `${base}&mesa=${tableNumber}` : base;
+}
+
+let channel: BroadcastChannel | null = null;
+function getChannel(): BroadcastChannel | null {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
+    return null;
+  }
+  if (!channel) {
+    channel = new BroadcastChannel(CHANNEL_NAME);
+  }
+  return channel;
+}
+
+function broadcast(type: string, tenantSlug?: string): void {
+  getChannel()?.postMessage({ type, tenantSlug, timestamp: Date.now() });
+  window.dispatchEvent(
+    new CustomEvent('krokante-mt-sync', { detail: { type, tenantSlug } })
+  );
+}
+
+export function subscribeRealtime(
+  onSync: (eventType: string, tenantSlug?: string) => void
+): () => void {
+  const ch = getChannel();
+  const handleBroadcast = (ev: MessageEvent) => {
+    onSync(ev.data?.type ?? 'sync', ev.data?.tenantSlug);
+  };
+  const handleStorage = (ev: StorageEvent) => {
+    if (
+      ev.key === TENANTS_KEY ||
+      ev.key?.startsWith(CATALOG_KEY_PREFIX) ||
+      ev.key?.startsWith(ORDERS_KEY_PREFIX)
+    ) {
+      onSync('storage_sync');
+    }
+  };
+  const handleLocal = (ev: Event) => {
+    const c = ev as CustomEvent<{ type?: string; tenantSlug?: string }>;
+    onSync(c.detail?.type ?? 'local_sync', c.detail?.tenantSlug);
+  };
+
+  ch?.addEventListener('message', handleBroadcast);
+  window.addEventListener('storage', handleStorage);
+  window.addEventListener('krokante-mt-sync', handleLocal);
+  return () => {
+    ch?.removeEventListener('message', handleBroadcast);
+    window.removeEventListener('storage', handleStorage);
+    window.removeEventListener('krokante-mt-sync', handleLocal);
+  };
+}
+
+// ---------- TENANTS ----------
+export function loadTenants(): TenantConfig[] {
+  try {
+    const raw = localStorage.getItem(TENANTS_KEY);
+    if (!raw) {
+      localStorage.setItem(TENANTS_KEY, JSON.stringify(SEED_TENANTS));
+      return SEED_TENANTS;
+    }
+    const parsed = JSON.parse(raw) as TenantConfig[];
+    if (!Array.isArray(parsed) || parsed.length === 0) return SEED_TENANTS;
+    return parsed.map((t) =>
+      t.promo?.subtitle === 'Pidendo por el Menú QR'
+        ? { ...t, promo: { ...t.promo, subtitle: 'Pidiendo por el Menú QR' } }
+        : t
+    );
+  } catch {
+    return SEED_TENANTS;
+  }
+}
+
+export function saveTenant(updated: TenantConfig): TenantConfig[] {
+  const list = loadTenants();
+  const next = list.map((t) => (t.slug === updated.slug ? updated : t));
+  try {
+    localStorage.setItem(TENANTS_KEY, JSON.stringify(next));
+    broadcast('tenant_updated', updated.slug);
+  } catch {
+    // noop
+  }
+  return next;
+}
+
+export function createTenant(input: {
+  name: string;
+  primaryColor: string;
+  whatsappLocal: string;
+}): TenantConfig {
+  const list = loadTenants();
+  let baseSlug = slugifyName(input.name);
+  let slug = baseSlug;
+  let counter = 2;
+  while (list.some((t) => t.slug === slug)) {
+    slug = `${baseSlug}-${counter++}`;
+  }
+
+  const created: TenantConfig = {
+    id: `tenant-${Date.now()}`,
+    slug,
+    name: sanitizeText(input.name.trim(), 32) || 'Mi Pollería',
+    badgeLabel: 'Menú QR',
+    slogan: 'Pollo fresco y crocante al instante.',
+    greeting: `¡Bienvenido a ${sanitizeText(input.name.trim(), 32)}!`,
+    primaryColor: input.primaryColor || '#d62027',
+    whatsappLocal: input.whatsappLocal.replace(/\D/g, '') || '76264631',
+    countryPrefix: '591',
+    paymentBankLabel: `QR Simple • ${sanitizeText(input.name.trim(), 32)}`,
+    isOpen: true,
+    masterPin: '1234',
+    promo: {
+      enabled: true,
+      eyebrow: 'OFERTA EXCLUSIVA',
+      title: 'Hasta 20% DCTO',
+      subtitle: 'En combos del Menú QR',
+      discountPct: 20,
+      ctaLabel: 'Pedir Ahora',
+      targetProductId: 'cubeta-8-presas',
+      image: '/images/offer-combo.jpg',
+    },
+  };
+
+  try {
+    localStorage.setItem(TENANTS_KEY, JSON.stringify([...list, created]));
+    localStorage.setItem(
+      `${CATALOG_KEY_PREFIX}${slug}`,
+      JSON.stringify(SEED_PRODUCTS.map((p) => ({ ...p })))
+    );
+    broadcast('tenant_created', slug);
+  } catch {
+    // noop
+  }
+  return created;
+}
+
+// ---------- PRODUCT CATALOG PER TENANT ----------
+export function loadTenantProducts(slug: string): ProductItem[] {
+  try {
+    const key = `${CATALOG_KEY_PREFIX}${slug}`;
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      const seeded = SEED_PRODUCTS.map((p) => ({ ...p }));
+      localStorage.setItem(key, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw) as ProductItem[];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : SEED_PRODUCTS;
+  } catch {
+    return SEED_PRODUCTS;
+  }
+}
+
+export function saveTenantProducts(slug: string, products: ProductItem[]): void {
+  try {
+    localStorage.setItem(`${CATALOG_KEY_PREFIX}${slug}`, JSON.stringify(products));
+    broadcast('catalog_updated', slug);
+  } catch {
+    // noop
+  }
+}
+
+// ---------- ORDERS / KDS PER TENANT ----------
+function buildSeedOrders(slug: string): OrderRecord[] {
+  return [
+    {
+      id: `${slug}-seed-1`,
+      tenantSlug: slug,
+      folio: 'KR-101',
+      createdAt: Date.now() - 9 * 60 * 1000,
+      updatedAt: Date.now() - 5 * 60 * 1000,
+      customerName: 'Familia Rojas',
+      customerPhone: '71542310',
+      modality: 'mesa',
+      tableNumber: 4,
+      paymentMethod: 'qr',
+      generalNote: 'Traer servilletas y platos extra para niños',
+      items: [
+        {
+          lineId: 'l1',
+          productId: 'cubeta-8-presas',
+          title: 'Cubeta 8 Presas Familiar',
+          image: '/images/combo-bucket.jpg',
+          basePriceBs: 135,
+          extrasPriceBs: 3,
+          unitPriceBs: 138,
+          qty: 1,
+          customization: {
+            cut: 'Mixto (Pecho y Pierna)',
+            preparation: 'Original Dorado',
+            side: 'Papas + Arroz con Queso',
+            sauces: ['Llajua Casera', 'Mayonesa'],
+            extraIds: ['extra-llajua'],
+            note: '4 presas bien doradas',
+          },
+        },
+      ],
+      subtotalBs: 138,
+      discountBs: 0,
+      totalBs: 138,
+      status: 'preparando',
+    },
+    {
+      id: `${slug}-seed-2`,
+      tenantSlug: slug,
+      folio: 'KR-102',
+      createdAt: Date.now() - 3 * 60 * 1000,
+      updatedAt: Date.now() - 3 * 60 * 1000,
+      customerName: 'Diego Vargas',
+      customerPhone: '78921400',
+      modality: 'delivery',
+      deliveryAddress: 'Av. Principal #420, Edif. Sol Piso 3',
+      paymentMethod: 'efectivo',
+      items: [
+        {
+          lineId: 'l2',
+          productId: 'burger-suprema',
+          title: 'Combo Burger Suprema',
+          image: '/images/combo-burger.jpg',
+          basePriceBs: 48,
+          extrasPriceBs: 8,
+          unitPriceBs: 56,
+          qty: 2,
+          customization: {
+            cut: 'Pecho',
+            preparation: 'Picante Crocante',
+            side: 'Papas Fritas Clásicas',
+            sauces: ['Llajua Casera', 'Salsa Golf'],
+            extraIds: ['extra-gaseosa'],
+            note: 'Bien crocante',
+          },
+        },
+      ],
+      subtotalBs: 112,
+      discountBs: 0,
+      totalBs: 112,
+      status: 'nuevo',
+    },
+    {
+      id: `${slug}-seed-3`,
+      tenantSlug: slug,
+      folio: 'KR-100',
+      createdAt: Date.now() - 14 * 60 * 1000,
+      updatedAt: Date.now() - 2 * 60 * 1000,
+      customerName: 'Camila Flores',
+      customerPhone: '76511209',
+      modality: 'llevar',
+      paymentMethod: 'qr',
+      items: [
+        {
+          lineId: 'l3',
+          productId: 'cuarto-economico',
+          title: 'Cuarto Broaster Clásico',
+          image: '/images/combo-crispy.jpg',
+          basePriceBs: 34,
+          extrasPriceBs: 0,
+          unitPriceBs: 34,
+          qty: 1,
+          customization: {
+            cut: 'Pierna',
+            preparation: 'Original Dorado',
+            side: 'Papas + Plátano Frito',
+            sauces: ['Llajua Casera'],
+            extraIds: [],
+            note: 'Salsas aparte',
+          },
+        },
+      ],
+      subtotalBs: 34,
+      discountBs: 0,
+      totalBs: 34,
+      status: 'listo',
+    },
+  ];
+}
+
+export function loadTenantOrders(slug: string): OrderRecord[] {
+  try {
+    const key = `${ORDERS_KEY_PREFIX}${slug}`;
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      const seeded = buildSeedOrders(slug);
+      localStorage.setItem(key, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw) as OrderRecord[];
+    return Array.isArray(parsed) ? parsed : buildSeedOrders(slug);
+  } catch {
+    return buildSeedOrders(slug);
+  }
+}
+
+export function saveTenantOrders(
+  slug: string,
+  orders: OrderRecord[],
+  eventType = 'orders_updated'
+): void {
+  try {
+    localStorage.setItem(`${ORDERS_KEY_PREFIX}${slug}`, JSON.stringify(orders));
+    broadcast(eventType, slug);
+  } catch {
+    // noop
+  }
+}
+
+export function createNewOrder(
+  slug: string,
+  payload: Omit<
+    OrderRecord,
+    'id' | 'tenantSlug' | 'folio' | 'createdAt' | 'updatedAt' | 'status'
+  >
+): OrderRecord {
+  const current = loadTenantOrders(slug);
+  const nextNumber = 103 + current.length;
+  const now = Date.now();
+  const record: OrderRecord = {
+    ...payload,
+    id: `ord-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    tenantSlug: slug,
+    folio: `KR-${nextNumber}`,
+    createdAt: now,
+    updatedAt: now,
+    status: 'nuevo',
+  };
+  saveTenantOrders(slug, [record, ...current], 'new_order');
+  return record;
+}
+
+export function updateOrderStatus(
+  slug: string,
+  orderId: string,
+  nextStatus: OrderStatus
+): OrderRecord[] {
+  const current = loadTenantOrders(slug);
+  const updated = current.map((ord) =>
+    ord.id === orderId ? { ...ord, status: nextStatus, updatedAt: Date.now() } : ord
+  );
+  saveTenantOrders(slug, updated, 'status_changed');
+  return updated;
+}
+
+// ---------- IMAGE UPLOAD COMPRESSION (Data URL seguro y ligero) ----------
+export function compressImageFileToDataUrl(
+  file: File,
+  maxWidth = 640,
+  quality = 0.82
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de imagen inválido'));
+      img.onload = () => {
+        const ratio = img.width > maxWidth ? maxWidth / img.width : 1;
+        const w = Math.max(1, Math.round(img.width * ratio));
+        const h = Math.max(1, Math.round(img.height * ratio));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// QR Simple de cobro autogenerado si el dueño aún no subió su imagen bancaria real
+export async function getEffectivePaymentQrUrl(tenant: TenantConfig): Promise<string> {
+  if (tenant.paymentQrUrl) return tenant.paymentQrUrl;
+  const payload = `BOB|${tenant.name}|WHATSAPP:+${tenant.countryPrefix}${tenant.whatsappLocal}|${tenant.paymentBankLabel}`;
+  return QRCode.toDataURL(payload, {
+    width: 320,
+    margin: 2,
+    color: { dark: '#1B1715', light: '#FFFFFF' },
+  });
+}
+
+// ---------- LABELS & WHATSAPP BUILDER ----------
+export function getModalityLabel(
+  order: Pick<OrderRecord, 'modality' | 'tableNumber'>
+): string {
+  if (order.modality === 'mesa') return `Mesa #${order.tableNumber ?? 1}`;
+  if (order.modality === 'llevar') return 'Para Llevar';
+  return 'Delivery';
+}
+
+export function getPaymentLabel(method: PaymentMethod): string {
+  if (method === 'qr') return 'Pago QR Simple';
+  if (method === 'efectivo') return 'Efectivo (Bs.)';
+  return 'Tarjeta / POS';
+}
+
+export function getStatusLabel(status: OrderStatus): string {
+  switch (status) {
+    case 'nuevo':
+      return 'Nuevo';
+    case 'preparando':
+      return 'En cocina';
+    case 'listo':
+      return 'Listo';
+    case 'entregado':
+      return 'Entregado';
+    case 'cancelado':
+      return 'Cancelado';
+  }
+}
+
+export function buildWhatsAppOrderMessage(
+  order: OrderRecord,
+  tenant: TenantConfig
+): string {
+  const lines: string[] = [
+    `*NUEVO PEDIDO — ${tenant.name}*`,
+    `Folio: *#${order.folio}*`,
+    `Cliente: *${order.customerName}*`,
+  ];
+  if (order.customerPhone) lines.push(`Celular: ${order.customerPhone}`);
+  lines.push(`Modalidad: *${getModalityLabel(order)}*`);
+  if (order.modality === 'delivery' && order.deliveryAddress) {
+    lines.push(`Dirección: ${order.deliveryAddress}`);
+  }
+  if (order.deliveryCoords) {
+    lines.push(
+      `Ubicación GPS: https://maps.google.com/?q=${order.deliveryCoords.lat},${order.deliveryCoords.lng}`
+    );
+  }
+  lines.push(`Pago: *${getPaymentLabel(order.paymentMethod)}*`);
+  if (order.paymentMethod === 'qr') {
+    lines.push(
+      order.paymentReceiptUrl
+        ? 'Comprobante QR: Adjunto en Cuenta Maestra de Cocina'
+        : 'Comprobante QR: Por confirmar / enviar captura aquí'
+    );
+  }
+  lines.push('--------------------------------');
+  lines.push('*DETALLE DEL PEDIDO:*');
+
+  order.items.forEach((item) => {
+    lines.push(
+      `• *${item.qty}x ${item.title}* (${formatBs(item.unitPriceBs * item.qty)})`
+    );
+    const c = item.customization;
+    if (c.cut) lines.push(`   - Presa: ${c.cut}`);
+    if (c.preparation) lines.push(`   - Sabor: ${c.preparation}`);
+    if (c.side) lines.push(`   - Guarnición: ${c.side}`);
+    if (c.sauces.length > 0) lines.push(`   - Salsas: ${c.sauces.join(', ')}`);
+    if (c.extraIds.length > 0) {
+      const names = c.extraIds
+        .map((id) => EXTRA_OPTIONS.find((e) => e.id === id)?.label)
+        .filter(Boolean);
+      if (names.length > 0) lines.push(`   - Extras: ${names.join(', ')}`);
+    }
+    if (c.note) lines.push(`   - Nota: _${c.note}_`);
+  });
+
+  lines.push('--------------------------------');
+  if (order.discountBs > 0) {
+    lines.push(`Subtotal: ${formatBs(order.subtotalBs)}`);
+    lines.push(`Descuento Promo: -${formatBs(order.discountBs)}`);
+  }
+  lines.push(`*TOTAL: ${formatBs(order.totalBs)}*`);
+  if (order.generalNote) lines.push(`Nota general: ${order.generalNote}`);
+  lines.push('_Registrado en vivo en Cuenta Maestra de Cocina_');
+  return lines.join('\n');
+}
+
+export function buildWhatsAppUrl(order: OrderRecord, tenant: TenantConfig): string {
+  const digits = `${tenant.countryPrefix}${tenant.whatsappLocal}`.replace(/\D/g, '');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(
+    buildWhatsAppOrderMessage(order, tenant)
+  )}`;
+}
+
+// Alerta sonora Web Audio API para el Monitor de Comandas (KDS)
+export function playKitchenChime(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [587.33, 880, 1174.66].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      gain.gain.setValueAtTime(0.12, now + idx * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.32);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.34);
+    });
+  } catch {
+    // noop
+  }
+}
