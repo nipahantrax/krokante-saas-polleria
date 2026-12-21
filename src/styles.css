@@ -3168,3 +3168,962 @@ a:focus-visible {
   font-size: 11.5px;
   font-weight: 800;
 }
+
+/* ==========================================================================
+   V4: SEPARATED BUSINESS PORTAL (/panel) + AUTHENTIC KITCHEN COMANDA TICKETS
+   ========================================================================== */
+
+/* Subtle link inside customer drawer for restaurant owners */
+.customer-biz-footer {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid rgba(52, 30, 18, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.customer-biz-footer p {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.customer-biz-link {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  background: #221c19;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+/* Business Auth Screen (/panel) */
+.biz-auth-shell {
+  min-height: 100dvh;
+  width: 100%;
+  background: radial-gradient(circle at 20% 10%, #2e1214 0%, #171312 65%, #100d0c 100%);
+  padding: 20px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.biz-auth-topbar {
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.biz-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f7efe6;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.biz-cloud-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fbbf24;
+}
+
+.biz-auth-card {
+  width: 100%;
+  max-width: 520px;
+  background: #faf5ef;
+  border-radius: 24px;
+  padding: clamp(20px, 4vw, 30px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.biz-auth-brand {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.biz-auth-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #d62027 0%, #991016 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 8px 18px rgba(214, 32, 39, 0.28);
+}
+
+.biz-eyebrow {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #b91c1c;
+  margin-bottom: 2px;
+}
+
+.biz-auth-title {
+  font-size: 21px;
+  font-weight: 900;
+  color: #1b1715;
+  line-height: 1.15;
+}
+
+.biz-auth-subtitle {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: #574e48;
+  line-height: 1.42;
+}
+
+.biz-auth-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: #ede4d9;
+  padding: 5px;
+  border-radius: 14px;
+}
+
+.biz-mode-tab {
+  min-height: 40px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #574e48;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.biz-mode-tab.is-active {
+  background: #ffffff;
+  color: #1b1715;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.biz-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.biz-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.biz-input-icon {
+  position: absolute;
+  left: 12px;
+  color: #7b726c;
+  pointer-events: none;
+}
+
+.form-text-input.with-right-icon {
+  padding-right: 40px;
+}
+
+.biz-pass-toggle {
+  position: absolute;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: #6b625c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.biz-submit-btn {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #de252b 0%, #b3141a 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 10px 22px rgba(185, 20, 26, 0.28);
+}
+
+.biz-demo-box {
+  margin-top: 4px;
+  background: #ffffff;
+  border: 1px solid rgba(52, 30, 18, 0.1);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.biz-demo-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #3d3530;
+}
+
+.biz-demo-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.biz-demo-account-btn {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #faf5ef;
+  border: 1px solid rgba(52, 30, 18, 0.1);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  transition:
+    background-color 140ms var(--ease-out-strong),
+    transform 140ms var(--ease-out-strong);
+}
+
+.biz-demo-account-btn:hover {
+  background: #f2e8dc;
+}
+
+.biz-demo-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.biz-demo-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.biz-demo-meta strong {
+  font-size: 12.5px;
+  color: #1b1715;
+}
+
+.biz-demo-meta small {
+  font-size: 11px;
+  color: #6b625c;
+}
+
+.biz-demo-meta code {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-weight: 700;
+  color: #1b1715;
+  background: #ebe2d6;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+
+/* Business Portal Authenticated Workspace */
+.app-shell.is-business-portal {
+  background: #efe8df;
+}
+
+.app-container.is-business-container {
+  max-width: 1480px;
+  padding-bottom: 48px;
+}
+
+.biz-portal-header {
+  background: linear-gradient(135deg, #1f1917 0%, #2d221e 100%);
+  color: #ffffff;
+  border-radius: 22px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  box-shadow: 0 10px 26px rgba(24, 14, 10, 0.16);
+}
+
+.biz-portal-header .brand-wordmark {
+  color: #ffffff;
+}
+
+.biz-portal-header .slogan-line {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.biz-portal-header .brand-saas-pill {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fde68a;
+}
+
+.biz-portal-brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.biz-session-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.biz-user-chip,
+.biz-live-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 11.5px;
+  color: #f5ede4;
+}
+
+.biz-portal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.biz-top-btn {
+  min-height: 38px;
+  padding: 8px 13px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.biz-top-btn.is-sound-on {
+  background: #15803d;
+}
+
+.biz-top-btn.is-logout {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+}
+
+/* ==========================================================================
+   AUTHENTIC KITCHEN COMANDA RAILS & THERMAL ORDER TICKETS
+   ========================================================================== */
+.kds-rail-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .kds-rail-board {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kds-rail-col {
+  background: #e5ddd2;
+  border-radius: 20px;
+  padding: 12px;
+  border: 1px solid rgba(40, 24, 14, 0.1);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.kds-rail-header {
+  background: #231e1c;
+  color: #ffffff;
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.14);
+}
+
+.kds-rail-step {
+  display: block;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #d6cbc0;
+}
+
+.kds-rail-header h3 {
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.kds-rail-col.rail-nuevo .kds-col-count {
+  background: #dc2626;
+}
+
+.kds-rail-col.rail-preparando .kds-col-count {
+  background: #d97706;
+}
+
+.kds-rail-col.rail-listo .kds-col-count {
+  background: #16a34a;
+}
+
+.kds-empty-rail {
+  padding: 28px 12px;
+  text-align: center;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 12.5px;
+  color: #6f665f;
+  border: 1.5px dashed rgba(60, 40, 25, 0.18);
+  border-radius: 14px;
+}
+
+/* Physical Thermal Comanda Slip */
+.comanda-slip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  filter: drop-shadow(0 8px 16px rgba(32, 18, 10, 0.12));
+  transition: transform 150ms var(--ease-out-strong);
+}
+
+.comanda-rail-bar {
+  position: relative;
+  background: #b91c1c;
+  color: #ffffff;
+  border-radius: 12px 12px 0 0;
+  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.comanda-slip.status-preparando .comanda-rail-bar {
+  background: #c2410c;
+}
+
+.comanda-slip.status-listo .comanda-rail-bar {
+  background: #15803d;
+}
+
+.comanda-slip.status-entregado .comanda-rail-bar,
+.comanda-slip.status-cancelado .comanda-rail-bar {
+  background: #57534e;
+}
+
+.comanda-pin-hole {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #231e1c;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(255, 255, 255, 0.28);
+  flex-shrink: 0;
+}
+
+.comanda-rail-status {
+  flex: 1;
+}
+
+.comanda-sla-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.comanda-sla-pill.sla-warn {
+  background: #fef08a;
+  color: #854d0e;
+}
+
+.comanda-sla-pill.sla-urgent {
+  background: #ffffff;
+  color: #b91c1c;
+}
+
+.comanda-paper-body {
+  background: #fffdf7;
+  background-image: linear-gradient(180deg, rgba(245, 236, 220, 0.32) 0%, rgba(255, 253, 247, 0) 36px);
+  border-left: 1px solid #dfd6c7;
+  border-right: 1px solid #dfd6c7;
+  padding: 12px 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  color: #191614;
+}
+
+/* Realistic serrated paper tear edge */
+.comanda-serrated-edge {
+  height: 9px;
+  width: 100%;
+  background:
+    linear-gradient(135deg, #fffdf7 50%, transparent 50%) -5px 0 / 10px 9px repeat-x,
+    linear-gradient(225deg, #fffdf7 50%, transparent 50%) -5px 0 / 10px 9px repeat-x;
+}
+
+.comanda-header-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.comanda-label-micro {
+  display: block;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #786f68;
+}
+
+.comanda-folio-num {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 23px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #14110f;
+}
+
+.comanda-clock-box {
+  text-align: right;
+}
+
+.comanda-clock-val {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 14px;
+  font-weight: 800;
+  color: #292421;
+}
+
+.comanda-channel-stamp {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: #1c1816;
+  color: #ffffff;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.comanda-channel-stamp.mod-llevar {
+  background: #3f2e1d;
+}
+
+.comanda-channel-stamp.mod-delivery {
+  background: #1e3a5f;
+}
+
+.comanda-channel-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.comanda-pay-stamp {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+}
+
+.comanda-client-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #2e2824;
+}
+
+.comanda-client-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.comanda-meta-key {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #6f665f;
+}
+
+.comanda-pickup-callout {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #ffedd5;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 11px;
+}
+
+.comanda-address-text {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #3a322d;
+  line-height: 1.3;
+}
+
+.comanda-gps-pill {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.comanda-dashed-rule {
+  border: none;
+  border-top: 1.5px dashed #cbbfb0;
+  margin: 2px 0;
+}
+
+.comanda-table-head {
+  display: grid;
+  grid-template-columns: 38px 1fr 24px;
+  gap: 6px;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #786f68;
+  border-bottom: 1px solid #e6dccf;
+  padding-bottom: 4px;
+}
+
+.comanda-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.comanda-dish-block {
+  border-bottom: 1px dotted #dfd5c7;
+  padding-bottom: 7px;
+}
+
+.comanda-dish-block:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.comanda-dish-tap {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 38px 1fr 24px;
+  gap: 7px;
+  align-items: start;
+  text-align: left;
+}
+
+.comanda-qty-box {
+  height: 28px;
+  border-radius: 6px;
+  background: #191614;
+  color: #ffffff;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 14px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.comanda-dish-block.is-checked .comanda-qty-box {
+  background: #15803d;
+}
+
+.comanda-dish-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.comanda-dish-name {
+  font-size: 13.5px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+  color: #14110f;
+  line-height: 1.2;
+}
+
+.comanda-dish-block.is-checked .comanda-dish-name {
+  text-decoration: line-through;
+  color: #6f665f;
+}
+
+.comanda-mods-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
+}
+
+.comanda-mod-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  background: #f2ece1;
+  color: #2f2925;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 11px;
+}
+
+.comanda-mod-tag.is-cut {
+  background: #e7dfd2;
+  color: #171412;
+}
+
+.comanda-mod-tag.is-spicy {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.comanda-mod-line {
+  font-size: 11.5px;
+  color: #4a423d;
+}
+
+.comanda-mod-extra {
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  color: #0f766e;
+}
+
+.comanda-chef-note,
+.comanda-general-alert {
+  margin-top: 2px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: #fef3c7;
+  border-left: 3px solid #d97706;
+  color: #78350f;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.comanda-check-box {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 2px solid #bfb3a3;
+  background: #ffffff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.comanda-check-box.is-checked {
+  background: #15803d;
+  border-color: #15803d;
+}
+
+.comanda-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: 'Consolas', 'Courier New', monospace;
+}
+
+.comanda-progress-txt {
+  font-size: 11px;
+  font-weight: 700;
+  color: #6b625c;
+}
+
+.comanda-progress-txt.is-complete {
+  color: #15803d;
+}
+
+.comanda-total-bs {
+  font-size: 16px;
+  font-weight: 900;
+  color: #14110f;
+}
+
+.comanda-voucher-btn {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.comanda-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.comanda-primary-flow {
+  display: flex;
+  gap: 6px;
+}
+
+.comanda-flow-btn {
+  flex: 1;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.comanda-flow-btn.is-to-kitchen {
+  background: #d97706;
+}
+
+.comanda-flow-btn.is-to-ready {
+  background: #15803d;
+}
+
+.comanda-flow-btn.is-to-deliver {
+  background: #1c1917;
+}
+
+.comanda-tool-icon {
+  width: 38px;
+  min-height: 40px;
+  border-radius: 9px;
+  background: #efe7dc;
+  color: #3a322d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.comanda-utility-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 6px;
+}
+
+.comanda-util-btn {
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: #f2ebe0;
+  color: #3a322d;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.comanda-util-btn.is-wa {
+  background: #e8f8ee;
+  color: #15803d;
+}
+
+.comanda-util-btn.is-cancel {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* Micro-polish: clean focus on dish check-off & business toast position */
+.comanda-dish-tap:focus {
+  outline: none;
+}
+
+.comanda-dish-tap:focus-visible {
+  outline: 2px dashed #15803d;
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.is-business-portal .app-toast {
+  bottom: 22px;
+}

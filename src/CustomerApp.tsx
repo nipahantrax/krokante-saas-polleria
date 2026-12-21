@@ -11,8 +11,8 @@ import {
   ArrowRight,
   Bell,
   Bike,
+  Building2,
   Check,
-  ChefHat,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -42,7 +42,6 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { DishCustomizerModal } from './components/DishCustomizerModal';
-import { MasterDashboardView } from './components/MasterDashboardView';
 import {
   CHICKEN_CUTS,
   DEFAULT_CATEGORIES,
@@ -61,9 +60,7 @@ import {
   buildWhatsAppUrl,
   compressImageFileToDataUrl,
   createNewOrder,
-  createTenant,
   darkenHex,
-  deleteTenant,
   getEffectivePaymentQrUrl,
   getStatusLabel,
   getTenantSlugFromUrl,
@@ -73,26 +70,22 @@ import {
   loadTenantOrders,
   loadTenantProducts,
   loadTenants,
+  navigateApp,
   OrderItemCustomization,
   OrderLineItem,
   OrderModality,
   OrderRecord,
-  OrderStatus,
   PaymentMethod,
-  playKitchenChime,
   sanitizeText,
   saveLastOrderId,
-  saveTenant,
-  saveTenantProducts,
   subscribeRealtime,
-  updateOrderStatus,
 } from './utils/tenantStore';
 
-type NavTab = 'home' | 'menu' | 'orders' | 'offers' | 'master';
+type NavTab = 'home' | 'menu' | 'orders' | 'offers' | 'favorites';
 type QuickFilter = 'all' | 'favorites' | 'spicy' | 'under50' | 'fast';
 type SortOption = 'featured' | 'priceAsc' | 'priceDesc' | 'fastest';
 
-export function App() {
+export function CustomerApp() {
   const [tenants, setTenants] = useState<TenantConfig[]>(() => loadTenants());
   const [activeSlug, setActiveSlug] = useState<string>(() =>
     getTenantSlugFromUrl(loadTenants())
@@ -133,10 +126,6 @@ export function App() {
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroPaused, setHeroPaused] = useState(false);
   const dragStartX = useRef<number | null>(null);
-
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const soundEnabledRef = useRef(soundEnabled);
-  soundEnabledRef.current = soundEnabled;
 
   // Favoritos y Carrito
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
@@ -216,7 +205,6 @@ export function App() {
   const [editingCartLine, setEditingCartLine] = useState<OrderLineItem | null>(null);
   const [receiptModalOrder, setReceiptModalOrder] = useState<OrderRecord | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [breakUiMode, setBreakUiMode] = useState(false);
 
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
@@ -224,6 +212,14 @@ export function App() {
       setToastMessage((curr) => (curr === msg ? null : curr));
     }, 2500);
   };
+
+  useEffect(() => {
+    const syncSlugFromUrl = () => {
+      setActiveSlug(getTenantSlugFromUrl(loadTenants()));
+    };
+    window.addEventListener('popstate', syncSlugFromUrl);
+    return () => window.removeEventListener('popstate', syncSlugFromUrl);
+  }, []);
 
   useEffect(() => {
     setProducts(loadTenantProducts(activeSlug));
@@ -239,7 +235,7 @@ export function App() {
 
   // Auto-avance del hero respetando prefers-reduced-motion
   useEffect(() => {
-    if (heroPaused || activeTab === 'master') return;
+    if (heroPaused) return;
     if (
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -250,18 +246,15 @@ export function App() {
       setHeroIndex((prev) => (prev + 1) % DEFAULT_HERO_SLIDES.length);
     }, 6500);
     return () => window.clearInterval(timer);
-  }, [activeTab, heroPaused]);
+  }, [heroPaused]);
 
-  // Sincronización en tiempo real entre pestañas
+  // Sincronización en tiempo real entre pestañas (actualiza estado del pedido del cliente y catálogo)
   useEffect(() => {
-    return subscribeRealtime((eventType, eventSlug) => {
+    return subscribeRealtime((_eventType, eventSlug) => {
       setTenants(loadTenants());
       if (!eventSlug || eventSlug === activeSlug) {
         setProducts(loadTenantProducts(activeSlug));
         setOrders(loadTenantOrders(activeSlug));
-        if (eventType === 'new_order' && soundEnabledRef.current) {
-          playKitchenChime();
-        }
       }
     });
   }, [activeSlug]);
@@ -277,18 +270,6 @@ export function App() {
     } as CSSProperties;
   }, [activeTenant?.primaryColor]);
 
-  const switchTenant = (slug: string) => {
-    setActiveSlug(slug);
-    setActiveCategory('all');
-    setShowAllCombos(false);
-    const target = tenants.find((t) => t.slug === slug);
-    if (typeof window !== 'undefined') {
-      const nextUrl = `${window.location.pathname}?negocio=${encodeURIComponent(slug)}`;
-      window.history.replaceState({}, '', nextUrl);
-    }
-    if (target) triggerToast(`Local activo: ${target.name}`);
-  };
-
   const liveTrackedOrder = useMemo(() => {
     if (!lastPlacedOrderId) return null;
     return orders.find((o) => o.id === lastPlacedOrderId) ?? null;
@@ -297,14 +278,6 @@ export function App() {
   const likedCount = useMemo(
     () => Object.values(likedIds).filter(Boolean).length,
     [likedIds]
-  );
-
-  const activeKitchenCount = useMemo(
-    () =>
-      orders.filter(
-        (o) => o.status === 'nuevo' || o.status === 'preparando' || o.status === 'listo'
-      ).length,
-    [orders]
   );
 
   const unreadCount = useMemo(
@@ -606,51 +579,7 @@ export function App() {
     setGeneralNote('');
     setCartOpen(false);
     setReceiptModalOrder(created);
-
-    if (soundEnabled) playKitchenChime();
     window.open(buildWhatsAppUrl(created, activeTenant), '_blank', 'noopener,noreferrer');
-  };
-
-  // Pedido demo en 1 clic desde Cuenta Maestra para probar alerta sonora y KDS en vivo
-  const handleCreateDemoOrder = () => {
-    const sample = visibleCatalog[0] ?? products[0];
-    if (!sample) return;
-    const created = createNewOrder(activeTenant.slug, {
-      customerName: 'Cliente Demo QR',
-      customerPhone: '76264631',
-      modality: 'llevar',
-      pickupTime: 'En 20 minutos',
-      deliveryAddress: 'Av. Principal #210 (Ref. frente a la plaza)',
-      deliveryMapLink: buildGoogleMapsLink(-17.7833, -63.1821),
-      paymentMethod: 'qr',
-      generalNote: 'Pedido de prueba en vivo',
-      items: [
-        {
-          lineId: `demo-${Date.now()}`,
-          productId: sample.id,
-          title: sample.title,
-          image: sample.image,
-          basePriceBs: sample.priceBs,
-          extrasPriceBs: 3,
-          unitPriceBs: sample.priceBs + 3,
-          qty: 1,
-          customization: {
-            cut: 'Pecho',
-            preparation: 'Picante Crocante',
-            side: 'Papas + Arroz con Queso',
-            sauces: ['Llajua Casera', 'Mayonesa'],
-            extraIds: ['extra-llajua'],
-            note: 'Bien crocante',
-          },
-        },
-      ],
-      subtotalBs: sample.priceBs + 3,
-      discountBs: 0,
-      totalBs: sample.priceBs + 3,
-    });
-    setOrders(loadTenantOrders(activeTenant.slug));
-    if (soundEnabled) playKitchenChime();
-    triggerToast(`¡Nueva comanda #${created.folio} recibida!`);
   };
 
   const handleHeroPointerDown = (e: PointerEvent) => {
@@ -687,7 +616,7 @@ export function App() {
   return (
     <div className="app-shell" style={tenantThemeStyle}>
       <div className="app-container">
-        {!activeTenant.isOpen && activeTab !== 'master' && (
+        {!activeTenant.isOpen && (
           <div className="store-closed-banner" role="alert">
             <span>
               <strong>{activeTenant.name}</strong> está cerrado temporalmente. Puedes
@@ -696,7 +625,7 @@ export function App() {
           </div>
         )}
 
-        {/* CABECERA PRINCIPAL */}
+        {/* CABECERA EXCLUSIVA PARA CLIENTES */}
         <header className="top-header">
           <div className="header-left">
             <button
@@ -714,7 +643,7 @@ export function App() {
             />
           </div>
 
-          <nav className="desktop-top-nav" aria-label="Navegación de escritorio">
+          <nav className="desktop-top-nav" aria-label="Navegación del menú">
             <button
               type="button"
               className={`desktop-nav-pill ${activeTab === 'home' ? 'is-active' : ''}`}
@@ -732,6 +661,7 @@ export function App() {
               className={`desktop-nav-pill ${activeTab === 'menu' ? 'is-active' : ''}`}
               onClick={() => {
                 setActiveTab('menu');
+                setQuickFilter('all');
                 setShowAllCombos(true);
               }}
             >
@@ -750,10 +680,16 @@ export function App() {
             </button>
             <button
               type="button"
-              className={`desktop-nav-pill ${activeTab === 'master' ? 'is-active' : ''}`}
-              onClick={() => setActiveTab('master')}
+              className={`desktop-nav-pill ${
+                activeTab === 'favorites' ? 'is-active' : ''
+              }`}
+              onClick={() => {
+                setActiveTab('favorites');
+                setQuickFilter('favorites');
+                setShowAllCombos(true);
+              }}
             >
-              <ChefHat size={16} /> Cuenta Maestra ({activeKitchenCount})
+              <Heart size={16} /> Favoritos ({likedCount})
             </button>
           </nav>
 
@@ -784,9 +720,7 @@ export function App() {
               }}
             >
               <Bell size={20} strokeWidth={1.9} />
-              {(unreadCount > 0 || breakUiMode) && (
-                <span className="notif-badge">{breakUiMode ? '99+' : unreadCount}</span>
-              )}
+              {unreadCount > 0 && <span className="notif-badge">{unreadCount}</span>}
             </button>
 
             <button
@@ -796,126 +730,76 @@ export function App() {
               onClick={() => setCartOpen(true)}
             >
               <ShoppingBag size={20} strokeWidth={1.9} />
-              {(totalCartItems > 0 || breakUiMode) && (
-                <span className="notif-badge">
-                  {breakUiMode ? '999' : totalCartItems}
-                </span>
+              {totalCartItems > 0 && (
+                <span className="notif-badge">{totalCartItems}</span>
               )}
             </button>
           </div>
         </header>
 
-        {/* VISTA CUENTA MAESTRA / MONITOR KDS */}
-        {activeTab === 'master' ? (
-          <MasterDashboardView
-            tenants={tenants}
-            activeTenant={activeTenant}
-            products={products}
-            orders={orders}
-            soundEnabled={soundEnabled}
-            onToggleSound={() => setSoundEnabled((s) => !s)}
-            onSwitchTenant={switchTenant}
-            onCreateTenant={(input) => {
-              const created = createTenant(input);
-              setTenants(loadTenants());
-              setActiveSlug(created.slug);
-              triggerToast(`Nueva pollería creada: ${created.name}`);
-            }}
-            onDeleteTenant={(slug) => {
-              const next = deleteTenant(slug);
-              setTenants(next);
-              setActiveSlug(next[0]?.slug ?? 'krokante');
-              triggerToast('Local eliminado correctamente');
-            }}
-            onUpdateTenant={(next) => {
-              setTenants(saveTenant(next));
-            }}
-            onUpdateProducts={(next) => {
-              setProducts(next);
-              saveTenantProducts(activeTenant.slug, next);
-            }}
-            onAdvanceStatus={(orderId: string, nextStatus: OrderStatus) => {
-              setOrders(updateOrderStatus(activeTenant.slug, orderId, nextStatus));
-              triggerToast(`Comanda movida a: ${getStatusLabel(nextStatus)}`);
-            }}
-            onCreateDemoOrder={handleCreateDemoOrder}
-            onSimulateTableScan={(tbl) => {
-              if (tbl) {
-                setModality('mesa');
-                setTableNumber(tbl);
-                triggerToast(`Simulando escaneo QR — Mesa #${tbl}`);
-              } else {
-                setModality('delivery');
-                triggerToast('Simulando Menú General / Delivery');
-              }
-              setActiveTab('home');
-            }}
-            onBackToMenu={() => setActiveTab('home')}
-            onNotify={triggerToast}
-          />
-        ) : (
-          <>
-            {/* SELECTOR DE MODALIDAD + BUSCADOR */}
-            <div className="search-and-mode-wrap">
-              <div className="service-mode-strip">
-                <div className="mode-pills-group" role="group" aria-label="Modalidad">
-                  <button
-                    type="button"
-                    className={`mode-pill-btn ${modality === 'mesa' ? 'is-active' : ''}`}
-                    onClick={() => setModality('mesa')}
-                  >
-                    <Utensils size={13} /> En mesa
-                  </button>
-                  <button
-                    type="button"
-                    className={`mode-pill-btn ${modality === 'llevar' ? 'is-active' : ''}`}
-                    onClick={() => setModality('llevar')}
-                  >
-                    <Store size={13} /> Para llevar
-                  </button>
-                  <button
-                    type="button"
-                    className={`mode-pill-btn ${
-                      modality === 'delivery' ? 'is-active' : ''
-                    }`}
-                    onClick={() => setModality('delivery')}
-                  >
-                    <Bike size={13} /> Delivery
-                  </button>
+        {/* CONTENIDO DEL MENÚ DIGITAL PARA CLIENTES */}
+        <>
+          {/* SELECTOR DE MODALIDAD + BUSCADOR */}
+          <div className="search-and-mode-wrap">
+            <div className="service-mode-strip">
+              <div className="mode-pills-group" role="group" aria-label="Modalidad">
+                <button
+                  type="button"
+                  className={`mode-pill-btn ${modality === 'mesa' ? 'is-active' : ''}`}
+                  onClick={() => setModality('mesa')}
+                >
+                  <Utensils size={13} /> En mesa
+                </button>
+                <button
+                  type="button"
+                  className={`mode-pill-btn ${modality === 'llevar' ? 'is-active' : ''}`}
+                  onClick={() => setModality('llevar')}
+                >
+                  <Store size={13} /> Para llevar
+                </button>
+                <button
+                  type="button"
+                  className={`mode-pill-btn ${
+                    modality === 'delivery' ? 'is-active' : ''
+                  }`}
+                  onClick={() => setModality('delivery')}
+                >
+                  <Bike size={13} /> Delivery
+                </button>
 
-                  {modality === 'mesa' && (
-                    <select
-                      aria-label="Número de mesa"
-                      className="table-select-pill"
-                      value={tableNumber}
-                      onChange={(e) => setTableNumber(Number(e.target.value))}
-                    >
-                      {Array.from({ length: activeTenant.tableCount }, (_, i) => i + 1).map(
-                        (n) => (
-                          <option key={n} value={n}>
-                            Mesa #{n}
-                          </option>
-                        )
-                      )}
-                    </select>
-                  )}
-                </div>
-
-                <div className="demo-tenant-chip">
-                  <span>Local:</span>
+                {modality === 'mesa' && (
                   <select
-                    aria-label="Cambiar de pollería demo"
-                    value={activeTenant.slug}
-                    onChange={(e) => switchTenant(e.target.value)}
+                    aria-label="Número de mesa"
+                    className="table-select-pill"
+                    value={tableNumber}
+                    onChange={(e) => setTableNumber(Number(e.target.value))}
                   >
-                    {tenants.map((t) => (
-                      <option key={t.slug} value={t.slug}>
-                        {t.name}
+                    {Array.from(
+                      { length: activeTenant.tableCount },
+                      (_, i) => i + 1
+                    ).map((n) => (
+                      <option key={n} value={n}>
+                        Mesa #{n}
                       </option>
                     ))}
                   </select>
-                </div>
+                )}
               </div>
+
+              {liveTrackedOrder && (
+                <button
+                  type="button"
+                  className="active-order-chip"
+                  onClick={() => setReceiptModalOrder(liveTrackedOrder)}
+                >
+                  <span className="live-pulse-dot" />
+                  <span>
+                    Tu orden #{liveTrackedOrder.folio}:{' '}
+                    {getStatusLabel(liveTrackedOrder.status)}
+                  </span>
+                </button>
+              )}
+            </div>
 
               <div className="search-row" role="search">
                 <label className="search-box" aria-label="Buscar en el menú">
@@ -1144,9 +1028,7 @@ export function App() {
                 {filteredProducts.map((product, index) => {
                   const liked = Boolean(likedIds[product.id]);
                   const soldOut = product.available === false;
-                  const displayTitle = breakUiMode
-                    ? `${product.title} Edición Especial Súper Crocante`
-                    : product.title;
+                  const displayTitle = product.title;
 
                   return (
                     <article
@@ -1305,12 +1187,11 @@ export function App() {
               </section>
             )}
           </>
-        )}
       </div>
 
-      {/* BARRA INFERIOR CON ESTADO EN VIVO DEL PEDIDO ACTIVO */}
+      {/* BARRA INFERIOR EXCLUSIVA PARA CLIENTES CON ESTADO EN VIVO */}
       <div className="bottom-nav-dock">
-        {liveTrackedOrder && activeTab !== 'master' && (
+        {liveTrackedOrder && (
           <button
             type="button"
             className={`live-order-bar status-${liveTrackedOrder.status}`}
@@ -1333,6 +1214,7 @@ export function App() {
               setActiveTab('home');
               setShowAllCombos(false);
               setActiveCategory('all');
+              setQuickFilter('all');
             }}
           >
             <Home
@@ -1348,6 +1230,7 @@ export function App() {
             className={`nav-tab-btn ${activeTab === 'menu' ? 'is-active' : ''}`}
             onClick={() => {
               setActiveTab('menu');
+              setQuickFilter('all');
               setShowAllCombos(true);
             }}
           >
@@ -1384,14 +1267,20 @@ export function App() {
 
           <button
             type="button"
-            className={`nav-tab-btn ${activeTab === 'master' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('master')}
+            className={`nav-tab-btn ${activeTab === 'favorites' ? 'is-active' : ''}`}
+            onClick={() => {
+              setActiveTab('favorites');
+              setQuickFilter('favorites');
+              setShowAllCombos(true);
+            }}
           >
-            <ChefHat size={20} strokeWidth={1.9} />
-            <span>Cocina</span>
-            {activeKitchenCount > 0 && (
-              <span className="nav-mini-dot">{activeKitchenCount}</span>
-            )}
+            <Heart
+              size={20}
+              strokeWidth={1.9}
+              fill={activeTab === 'favorites' ? 'currentColor' : 'none'}
+            />
+            <span>Favoritos</span>
+            {likedCount > 0 && <span className="nav-mini-dot">{likedCount}</span>}
           </button>
         </nav>
       </div>
@@ -1899,9 +1788,7 @@ export function App() {
             <div className="sheet-grab-bar" />
             <div className="sheet-header">
               <div>
-                <span className="eyebrow-tag">
-                  REGISTRADO EN CUENTA MAESTRA Y WHATSAPP
-                </span>
+                <span className="eyebrow-tag">PEDIDO ENVIADO A COCINA Y WHATSAPP</span>
                 <h3 className="sheet-title">
                   Pedido #{receiptModalOrder.folio} Confirmado
                 </h3>
@@ -1916,9 +1803,9 @@ export function App() {
             </div>
 
             <p className="customizer-desc">
-              Tu pedido ya ingresó en vivo a la pantalla de cocina de{' '}
-              <strong>{activeTenant.name}</strong> y está listo para enviarse al
-              WhatsApp{' '}
+              Tu pedido ya fue recibido por la cocina de{' '}
+              <strong>{activeTenant.name}</strong>. Puedes seguir su preparación en
+              tiempo real aquí o confirmar por WhatsApp{' '}
               <strong>
                 +{activeTenant.countryPrefix} {activeTenant.whatsappLocal}
               </strong>
@@ -1987,23 +1874,12 @@ export function App() {
               >
                 <Copy size={15} /> Copiar Ticket del Pedido
               </button>
-
-              <button
-                type="button"
-                className="secondary-warm-btn"
-                onClick={() => {
-                  setReceiptModalOrder(null);
-                  setActiveTab('master');
-                }}
-              >
-                <ChefHat size={16} /> Abrir Monitor de Cocina (Cuenta Maestra)
-              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* MENÚ LATERAL */}
+      {/* MENÚ LATERAL EXCLUSIVO PARA CLIENTES */}
       {drawerOpen && (
         <div
           className="modal-backdrop is-left-drawer"
@@ -2057,7 +1933,7 @@ export function App() {
               type="button"
               className="drawer-nav-item"
               onClick={() => {
-                setActiveTab('home');
+                setActiveTab('favorites');
                 setQuickFilter('favorites');
                 setShowAllCombos(true);
                 setDrawerOpen(false);
@@ -2071,49 +1947,43 @@ export function App() {
               type="button"
               className="drawer-nav-item"
               onClick={() => {
-                setActiveTab('master');
                 setDrawerOpen(false);
+                setCartOpen(true);
               }}
             >
-              <span>Cuenta Maestra • Comandas ({activeKitchenCount})</span>
-              <ChefHat size={16} color="var(--brand-red)" />
+              <span>Tu Pedido ({totalCartItems})</span>
+              <ShoppingBag size={15} color="var(--brand-red)" />
             </button>
 
-            <div className="drawer-tenant-box">
-              <strong>Cambiar Pollería (Multi-Tenant)</strong>
-              {tenants.map((t) => (
-                <button
-                  key={t.slug}
-                  type="button"
-                  className={`choice-chip ${
-                    t.slug === activeTenant.slug ? 'is-selected' : ''
-                  }`}
-                  onClick={() => {
-                    switchTenant(t.slug);
-                    setDrawerOpen(false);
-                  }}
-                >
-                  {t.name}
-                </button>
-              ))}
-            </div>
-
-            <div className="break-ui-box">
-              <strong style={{ fontSize: '12px' }}>Modo QA Break-UI</strong>
-              <p style={{ fontSize: '11px', color: '#6b625c' }}>
-                Prueba textos extremos y contadores altos en pantalla.
-              </p>
+            {liveTrackedOrder && (
               <button
                 type="button"
-                className={`break-ui-toggle ${breakUiMode ? 'is-on' : ''}`}
+                className="drawer-nav-item"
                 onClick={() => {
-                  setBreakUiMode((prev) => !prev);
-                  triggerToast(
-                    !breakUiMode ? 'Break-UI activado' : 'Modo normal restaurado'
-                  );
+                  setDrawerOpen(false);
+                  setReceiptModalOrder(liveTrackedOrder);
                 }}
               >
-                {breakUiMode ? 'Desactivar Break-UI' : 'Activar Break-UI'}
+                <span>
+                  Seguimiento #{liveTrackedOrder.folio} (
+                  {getStatusLabel(liveTrackedOrder.status)})
+                </span>
+                <ArrowRight size={15} />
+              </button>
+            )}
+
+            <div className="customer-biz-footer">
+              <p>¿Tienes una pollería o eres personal del local?</p>
+              <button
+                type="button"
+                className="customer-biz-link"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  navigateApp('/panel');
+                }}
+              >
+                <Building2 size={14} />
+                <span>Portal para Negocios →</span>
               </button>
             </div>
           </aside>

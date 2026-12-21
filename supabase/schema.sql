@@ -20,6 +20,8 @@ create table if not exists public.tenants (
   payment_qr_url text,
   payment_bank_label text not null default 'QR Simple • Banco Unión / BNB',
   is_open boolean not null default true,
+  owner_username text not null unique,
+  owner_password_hash text not null,
   master_pin text not null default '1234',
   promo_enabled boolean not null default true,
   promo_eyebrow text not null default 'OFERTA EXCLUSIVA',

@@ -77,6 +77,8 @@ export interface TenantConfig {
   deliveryFeeBs: number;
   tableCount: number;
   isOpen: boolean;
+  ownerUsername: string;
+  ownerPassword: string;
   masterPin: string;
   promo: PromoBannerConfig;
 }
@@ -195,6 +197,8 @@ export const SEED_TENANTS: TenantConfig[] = [
     deliveryFeeBs: 10,
     tableCount: 12,
     isOpen: true,
+    ownerUsername: 'krokante',
+    ownerPassword: 'krokante2026',
     masterPin: '1234',
     promo: {
       enabled: true,
@@ -221,6 +225,8 @@ export const SEED_TENANTS: TenantConfig[] = [
     deliveryFeeBs: 8,
     tableCount: 12,
     isOpen: true,
+    ownerUsername: 'donpepe',
+    ownerPassword: 'pepe2026',
     masterPin: '1234',
     promo: {
       enabled: true,

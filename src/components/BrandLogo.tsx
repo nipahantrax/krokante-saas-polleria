@@ -90,7 +90,7 @@ export function BrandLogo({
         )}
         <div className="brand-title-row">
           <span className="brand-wordmark">{tenant.name}</span>
-          <span className="brand-saas-pill">{tenant.badgeLabel}</span>
+          {!compact && <span className="brand-saas-pill">{tenant.badgeLabel}</span>}
           {!compact && (
             <span
               className={`store-status-dot-pill ${

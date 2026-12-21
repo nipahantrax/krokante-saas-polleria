@@ -56,13 +56,21 @@ export interface OrderRecord {
   subtotalBs: number;
   discountBs: number;
   totalBs: number;
+  checkedLineIds?: string[];
   status: OrderStatus;
+}
+
+export interface BusinessSession {
+  tenantSlug: string;
+  username: string;
+  loginAt: number;
 }
 
 const TENANTS_KEY = 'krokante_saas_tenants_v2';
 const CATALOG_KEY_PREFIX = 'krokante_saas_catalog_v2_';
 const ORDERS_KEY_PREFIX = 'krokante_saas_orders_v2_';
 const LAST_ORDER_KEY_PREFIX = 'krokante_saas_last_order_v2_';
+const BUSINESS_SESSION_KEY = 'krokante_saas_business_session_v3';
 const CHANNEL_NAME = 'krokante_saas_multitenant_v2';
 
 // Sanitización básica contra XSS (Skill: ciberseguridad)
@@ -212,15 +220,27 @@ export function loadTenants(): TenantConfig[] {
     }
     const parsed = JSON.parse(raw) as TenantConfig[];
     if (!Array.isArray(parsed) || parsed.length === 0) return SEED_TENANTS;
-    return parsed.map((t) => ({
-      ...t,
-      deliveryFeeBs: typeof t.deliveryFeeBs === 'number' ? t.deliveryFeeBs : 10,
-      tableCount: typeof t.tableCount === 'number' ? t.tableCount : 12,
-      promo:
-        t.promo?.subtitle === 'Pidendo por el Menú QR'
-          ? { ...t.promo, subtitle: 'Pidiendo por el Menú QR' }
-          : t.promo,
-    }));
+    return parsed.map((t) => {
+      const defaultUser =
+        t.slug === 'polleria-don-pepe'
+          ? 'donpepe'
+          : t.slug === 'krokante'
+          ? 'krokante'
+          : t.slug;
+      const defaultPass =
+        t.slug === 'polleria-don-pepe' ? 'pepe2026' : 'krokante2026';
+      return {
+        ...t,
+        deliveryFeeBs: typeof t.deliveryFeeBs === 'number' ? t.deliveryFeeBs : 10,
+        tableCount: typeof t.tableCount === 'number' ? t.tableCount : 12,
+        ownerUsername: t.ownerUsername || defaultUser,
+        ownerPassword: t.ownerPassword || defaultPass,
+        promo:
+          t.promo?.subtitle === 'Pidendo por el Menú QR'
+            ? { ...t.promo, subtitle: 'Pidiendo por el Menú QR' }
+            : t.promo,
+      };
+    });
   } catch {
     return SEED_TENANTS;
   }
@@ -258,6 +278,8 @@ export function createTenant(input: {
   name: string;
   primaryColor: string;
   whatsappLocal: string;
+  username?: string;
+  password?: string;
 }): TenantConfig {
   const list = loadTenants();
   let baseSlug = slugifyName(input.name);
@@ -265,6 +287,14 @@ export function createTenant(input: {
   let counter = 2;
   while (list.some((t) => t.slug === slug)) {
     slug = `${baseSlug}-${counter++}`;
+  }
+
+  const desiredUser = sanitizeText((input.username || slug).trim().toLowerCase(), 32)
+    .replace(/\s+/g, '');
+  let finalUser = desiredUser || slug;
+  let uCount = 2;
+  while (list.some((t) => t.ownerUsername.toLowerCase() === finalUser.toLowerCase())) {
+    finalUser = `${desiredUser}${uCount++}`;
   }
 
   const created: TenantConfig = {
@@ -281,6 +311,8 @@ export function createTenant(input: {
     deliveryFeeBs: 10,
     tableCount: 12,
     isOpen: true,
+    ownerUsername: finalUser,
+    ownerPassword: input.password?.trim() || '123456',
     masterPin: '1234',
     promo: {
       enabled: true,
@@ -829,4 +861,105 @@ export function exportOrdersCsv(orders: OrderRecord[], tenant: TenantConfig): vo
   a.download = `ventas-${tenant.slug}-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+
+// ---------- AUTENTICACIÓN POR NEGOCIO (USUARIO Y CONTRASEÑA) ----------
+export function authenticateBusiness(
+  usernameInput: string,
+  passwordInput: string
+): { ok: true; tenant: TenantConfig } | { ok: false; error: string } {
+  const cleanUser = usernameInput.trim().toLowerCase();
+  const cleanPass = passwordInput.trim();
+  if (!cleanUser || !cleanPass) {
+    return { ok: false, error: 'Ingresa tu usuario y contraseña del negocio.' };
+  }
+
+  const tenants = loadTenants();
+  const found = tenants.find(
+    (t) =>
+      t.ownerUsername.toLowerCase() === cleanUser ||
+      t.slug.toLowerCase() === cleanUser
+  );
+
+  if (!found || found.ownerPassword !== cleanPass) {
+    return {
+      ok: false,
+      error: 'Usuario o contraseña incorrectos. Verifica los datos de tu pollería.',
+    };
+  }
+
+  const session: BusinessSession = {
+    tenantSlug: found.slug,
+    username: found.ownerUsername,
+    loginAt: Date.now(),
+  };
+  saveBusinessSession(session);
+  return { ok: true, tenant: found };
+}
+
+export function loadBusinessSession(): BusinessSession | null {
+  try {
+    const raw = sessionStorage.getItem(BUSINESS_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BusinessSession;
+    if (!parsed?.tenantSlug) return null;
+    const exists = loadTenants().some((t) => t.slug === parsed.tenantSlug);
+    return exists ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveBusinessSession(session: BusinessSession): void {
+  try {
+    sessionStorage.setItem(BUSINESS_SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // noop
+  }
+}
+
+export function clearBusinessSession(): void {
+  try {
+    sessionStorage.removeItem(BUSINESS_SESSION_KEY);
+  } catch {
+    // noop
+  }
+}
+
+// Marcar / desmarcar líneas individuales de una comanda en cocina
+export function toggleOrderLineCheck(
+  slug: string,
+  orderId: string,
+  lineId: string
+): OrderRecord[] {
+  const current = loadTenantOrders(slug);
+  const updated = current.map((ord) => {
+    if (ord.id !== orderId) return ord;
+    const prev = ord.checkedLineIds ?? [];
+    const nextChecked = prev.includes(lineId)
+      ? prev.filter((id) => id !== lineId)
+      : [...prev, lineId];
+    return { ...ord, checkedLineIds: nextChecked, updatedAt: Date.now() };
+  });
+  saveTenantOrders(slug, updated, 'line_checked');
+  return updated;
+}
+
+// ---------- ENRUTAMIENTO SEPARADO CLIENTE (/) VS NEGOCIOS (/panel) ----------
+const BUSINESS_PATHS = new Set(['panel', 'negocios', 'negocio', 'admin', 'cocina']);
+
+export function isBusinessPortalUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const seg = window.location.pathname.split('/').filter(Boolean)[0]?.toLowerCase() ?? '';
+  if (BUSINESS_PATHS.has(seg)) return true;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('portal') === 'negocio' || params.get('vista') === 'panel';
+}
+
+export function navigateApp(path: string): void {
+  if (typeof window === 'undefined') return;
+  window.history.pushState({}, '', path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }

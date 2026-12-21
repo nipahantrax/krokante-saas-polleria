@@ -2,7 +2,16 @@
 
 Aplicación web responsiva (celular, tablet, PC y Smart TV) para gestión de menú digital QR en Bolivianos (`Bs.`), personalización de platos, cobro con **QR Simple**, envío estructurado por **WhatsApp (`+591 76264631`)** y **Cuenta Maestra / Monitor de Comandas KDS en vivo**.
 
-## Características principales
+## Rutas separadas (Clientes vs Negocios)
+
+1. **Menú Digital para Clientes (`/`)**:
+   - Ejemplos: `/?negocio=krokante&mesa=4` o `/?negocio=polleria-don-pepe&mesa=2`
+   - Interfaz 100 % enfocada en el comensal (sin botones de cocina ni selectores administrativos).
+2. **Portal Privado para Negocios y Cocina (`/panel`)**:
+   - Cada pollería ingresa con su propio **usuario y contraseña** (o registra un nuevo local con sus propias credenciales):
+     - Demo 1 (`KROKANTE`): usuario `krokante` / clave `krokante2026`
+     - Demo 2 (`DON PEPE`): usuario `donpepe` / clave `pepe2026`
+   - Incluye **Tablero de Comandas Profesionales de Cocina** (estilo ticket térmico con riel, corte dentado, SLA en vivo y check individual por plato), **Menú/Precios/Credenciales** y **Generador de QR por Mesa**.
 
 - **Multi-Tenant por URL**: cambia entre negocios con `/?negocio=krokante`, `/?negocio=polleria-don-pepe` o `/{slug}`, con paleta de color primaria dinámica en variables CSS.
 - **Autocompletado de mesa QR**: escanea `/?negocio=krokante&mesa=4` y la modalidad **En mesa #4** se completa automáticamente.
