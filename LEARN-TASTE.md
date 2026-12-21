@@ -77,3 +77,13 @@ Context: Tarjetas de producto, DishCustomizerModal y modal Tu Pedido.
 Avoid: Mostrar `$`, `kcal`, reseñas inventadas o confirmar pedidos sin modalidad (Mesa/Llevar/Delivery) ni destino WhatsApp.
 Example: Autocompletar `Mesa #N` desde `?mesa=4`, mostrar QR de cobro + botón `Guardar QR` + subida opcional de comprobante antes de enviar a WhatsApp (`+591 76264631`) y al KDS en 3 columnas.
 ```
+
+
+## Regla 9: Separación operativa en 3 estaciones sincronizadas (`/`, `/caja`, `/cocina`)
+```
+Rule: Separar las interfaces por rol operativo real (Comensal, Cajero POS y Cocinero KDS) sincronizadas en vivo
+Why: Mezclar controles administrativos con el menú público confunde al cliente, mientras que un cajero en mostrador necesita tocar fotos grandes y calcular cambio en Bs. en segundos, y cocina necesita ver comandas térmicas claras y totales agrupados de freidora en TV.
+Context: CustomerApp (/), CashierPosView (/caja) y Monitor KDS (/cocina) en BusinessApp.
+Avoid: Obligar al cajero a usar el formulario largo de delivery o bloquear la preparación en cocina cuando entra un pedido online.
+Example: En mostrador (/caja) tocar fotos suma +1 con estado `CAJA POS • PAGO VERIFICADO ✓` directo a /cocina; en pedidos online (/) la orden entra directo a /cocina y crea un registro `pendiente` en la bandeja de pagos de /caja para validar el comprobante de WhatsApp en 1 clic.
+```

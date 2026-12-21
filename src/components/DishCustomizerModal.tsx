@@ -239,8 +239,8 @@ export function DishCustomizerModal({
           />
         </div>
 
-        {/* Footer Cantidad + Confirmar */}
-        <div className="customizer-footer">
+        {/* Sticky Footer Cantidad + Confirmar */}
+        <div className="customizer-footer is-sticky-footer">
           <div className="qty-stepper-lg">
             <button
               type="button"

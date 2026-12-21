@@ -2,6 +2,7 @@ import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   BellRing,
+  Calculator,
   ChefHat,
   Copy,
   Download,
@@ -9,9 +10,12 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  Flame,
   ImagePlus,
   KeyRound,
   LogOut,
+  Maximize2,
+  Minimize2,
   Pencil,
   Plus,
   QrCode,
@@ -32,6 +36,7 @@ import {
   TenantConfig,
 } from '../data/menuData';
 import {
+  AppRouteView,
   buildGoogleMapsLink,
   buildTenantUrl,
   clearBusinessSession,
@@ -50,6 +55,7 @@ import {
   OrderModality,
   OrderRecord,
   OrderStatus,
+  PaymentStatus,
   playKitchenChime,
   sanitizeText,
   saveBusinessSession,
@@ -57,14 +63,26 @@ import {
   saveTenantProducts,
   subscribeRealtime,
   toggleOrderLineCheck,
+  updateOrderPaymentStatus,
   updateOrderStatus,
 } from '../utils/tenantStore';
-import { BusinessLoginView } from './BusinessLoginView';
+import { BusinessLoginView, StationTarget } from './BusinessLoginView';
+import { CashierPosView } from './CashierPosView';
 import { KitchenComandaCard } from './KitchenComandaCard';
 
-type BusinessTab = 'kds' | 'menu' | 'qr';
+type BusinessTab = 'caja' | 'kds' | 'menu' | 'qr';
 
-export function BusinessApp() {
+interface BusinessAppProps {
+  routeView: Exclude<AppRouteView, 'customer'>;
+}
+
+function mapRouteToTab(routeView: Exclude<AppRouteView, 'customer'>): BusinessTab {
+  if (routeView === 'caja') return 'caja';
+  if (routeView === 'cocina') return 'kds';
+  return 'menu';
+}
+
+export function BusinessApp({ routeView }: BusinessAppProps) {
   const [tenants, setTenants] = useState<TenantConfig[]>(() => loadTenants());
   const [authedSlug, setAuthedSlug] = useState<string | null>(
     () => loadBusinessSession()?.tenantSlug ?? null
@@ -82,10 +100,17 @@ export function BusinessApp() {
     authedSlug ? loadTenantOrders(authedSlug) : []
   );
 
-  const [activeTab, setActiveTab] = useState<BusinessTab>('kds');
+  const [activeTab, setActiveTab] = useState<BusinessTab>(() => mapRouteToTab(routeView));
+  const [kdsTvFullscreen, setKdsTvFullscreen] = useState(false);
+
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+
+  // Sincronizar pestaña cuando cambia la ruta del navegador (/caja, /cocina, /panel)
+  useEffect(() => {
+    setActiveTab(mapRouteToTab(routeView));
+  }, [routeView]);
 
   // Reloj vivo cada 30s para refrescar SLA en comandas
   const [, setClockTick] = useState(0);
@@ -152,10 +177,16 @@ export function BusinessApp() {
 
   useEffect(() => {
     if (!activeTenant) {
-      document.title = 'Acceso Negocios — KROKANTE Cloud';
+      document.title = 'Acceso Estaciones — KROKANTE Cloud';
       return;
     }
-    document.title = `Panel ${activeTenant.name} — Comandas y Administración`;
+    const stationLabel =
+      activeTab === 'caja'
+        ? 'Caja POS'
+        : activeTab === 'kds'
+        ? 'Monitor Cocina KDS'
+        : 'Administración';
+    document.title = `${stationLabel} • ${activeTenant.name}`;
     setNameDraft(activeTenant.name);
     setSloganDraft(activeTenant.slogan);
     setGreetingDraft(activeTenant.greeting);
@@ -170,9 +201,9 @@ export function BusinessApp() {
     setPromoPctDraft(String(activeTenant.promo.discountPct));
     setPromoTargetDraft(activeTenant.promo.targetProductId);
     getEffectivePaymentQrUrl(activeTenant).then(setStorePaymentQrUrl).catch(() => {});
-  }, [activeTenant]);
+  }, [activeTab, activeTenant]);
 
-  // Sincronización en tiempo real aislada al negocio autenticado
+  // Sincronización en tiempo real entre Clientes (/), Caja (/caja), Cocina (/cocina) y Admin (/panel)
   useEffect(() => {
     if (!authedSlug) return;
     return subscribeRealtime((eventType, eventSlug) => {
@@ -182,7 +213,9 @@ export function BusinessApp() {
         setOrders(loadTenantOrders(authedSlug));
         if (eventType === 'new_order' && soundRef.current) {
           playKitchenChime();
-          notify('¡Nueva comanda recibida en cocina!');
+          notify('¡Nueva comanda en vivo recibida!');
+        } else if (eventType === 'payment_verified') {
+          notify('Estado de pago actualizado desde Caja ✓');
         }
       }
     });
@@ -248,6 +281,41 @@ export function BusinessApp() {
     };
   }, [filteredOrders]);
 
+  // Resumen agrupado de producción en fuego/freidora (órdenes en Nuevo + En Cocina)
+  const fryerProductionSummary = useMemo(() => {
+    const activeKitchenOrders = orders.filter(
+      (o) => o.status === 'nuevo' || o.status === 'preparando'
+    );
+    const byDish = new Map<string, { title: string; qty: number }>();
+    let totalUnits = 0;
+    let spicyUnits = 0;
+    let goldenUnits = 0;
+
+    for (const ord of activeKitchenOrders) {
+      for (const item of ord.items) {
+        totalUnits += item.qty;
+        const prep = item.customization.preparation?.toLowerCase() ?? '';
+        if (prep.includes('picante')) spicyUnits += item.qty;
+        else if (prep) goldenUnits += item.qty;
+
+        const prev = byDish.get(item.productId);
+        byDish.set(item.productId, {
+          title: item.title,
+          qty: (prev?.qty ?? 0) + item.qty,
+        });
+      }
+    }
+
+    const groupedDishes = Array.from(byDish.values()).sort((a, b) => b.qty - a.qty);
+    return {
+      orderCount: activeKitchenOrders.length,
+      totalUnits,
+      spicyUnits,
+      goldenUnits,
+      groupedDishes,
+    };
+  }, [orders]);
+
   const stats = useMemo(() => {
     const valid = orders.filter((o) => o.status !== 'cancelado');
     const totalSales = valid.reduce((sum, o) => sum + o.totalBs, 0);
@@ -257,23 +325,63 @@ export function BusinessApp() {
     const activeCount = orders.filter(
       (o) => o.status === 'nuevo' || o.status === 'preparando' || o.status === 'listo'
     ).length;
+    const pendingPaymentsCount = valid.filter(
+      (o) => o.orderSource !== 'caja' && o.paymentStatus !== 'verificado'
+    ).length;
     return {
       totalSales,
       qrSales,
       count: valid.length,
       avg: valid.length > 0 ? totalSales / valid.length : 0,
       activeCount,
+      pendingPaymentsCount,
     };
   }, [orders]);
 
-  // Si no ha iniciado sesión, mostrar login de negocios por usuario y contraseña
+  const switchStationTab = (tab: BusinessTab) => {
+    setActiveTab(tab);
+    if (tab !== 'kds' && kdsTvFullscreen) {
+      setKdsTvFullscreen(false);
+    }
+    const targetPath =
+      tab === 'caja' ? '/caja' : tab === 'kds' ? '/cocina' : '/panel';
+    if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+  };
+
+  const toggleKdsTvMode = () => {
+    const next = !kdsTvFullscreen;
+    setKdsTvFullscreen(next);
+    try {
+      if (next && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      // fallback CSS fullscreen
+    }
+  };
+
+  // Si no ha iniciado sesión, mostrar login de negocios con selector de estación (Caja / Cocina / Admin)
   if (!activeTenant) {
+    const initialStation: StationTarget =
+      routeView === 'caja' ? 'caja' : routeView === 'cocina' ? 'cocina' : 'panel';
     return (
       <div className="app-shell" style={tenantThemeStyle}>
         <BusinessLoginView
-          onAuthenticated={(tenant) => {
+          initialStation={initialStation}
+          onAuthenticated={(tenant, chosenStation) => {
             setTenants(loadTenants());
             setAuthedSlug(tenant.slug);
+            const nextTab: BusinessTab =
+              chosenStation === 'caja'
+                ? 'caja'
+                : chosenStation === 'cocina'
+                ? 'kds'
+                : 'menu';
+            switchStationTab(nextTab);
             notify(`Sesión iniciada en ${tenant.name}`);
           }}
           onGoToPublicMenu={(slug) => {
@@ -302,17 +410,28 @@ export function BusinessApp() {
     setOrders(toggleOrderLineCheck(activeTenant.slug, orderId, lineId));
   };
 
+  const handleVerifyOnlinePayment = (orderId: string, nextStatus: PaymentStatus) => {
+    setOrders(updateOrderPaymentStatus(activeTenant.slug, orderId, nextStatus));
+    notify(
+      nextStatus === 'verificado'
+        ? '✓ Pago verificado en Caja y actualizado en Cocina'
+        : 'Pago marcado como pendiente'
+    );
+  };
+
   const handleSimulateOrder = () => {
     const sample = products.find((p) => !p.hidden) ?? products[0];
     if (!sample) return;
     const created = createNewOrder(activeTenant.slug, {
-      customerName: 'Cliente Mesa QR',
+      customerName: 'Cliente Online Domicilio',
       customerPhone: '76264631',
-      modality: 'llevar',
-      pickupTime: 'En 20 minutos',
+      modality: 'delivery',
       deliveryAddress: 'Av. Principal #210 (Ref. frente a la plaza)',
       deliveryMapLink: buildGoogleMapsLink(-17.7833, -63.1821),
+      deliveryFeeBs: activeTenant.deliveryFeeBs,
+      orderSource: 'online',
       paymentMethod: 'qr',
+      paymentStatus: 'pendiente',
       generalNote: 'Empacar salsas por separado',
       items: [
         {
@@ -336,15 +455,16 @@ export function BusinessApp() {
       ],
       subtotalBs: sample.priceBs + 3,
       discountBs: 0,
-      totalBs: sample.priceBs + 3,
+      totalBs: sample.priceBs + 3 + activeTenant.deliveryFeeBs,
     });
     setOrders(loadTenantOrders(activeTenant.slug));
     if (soundEnabled) playKitchenChime();
-    notify(`¡Comanda #${created.folio} ingresó a Nuevas!`);
+    notify(`¡Pedido Online #${created.folio} entró a Cocina y registró pago en Caja!`);
   };
 
   const handleLogout = () => {
     clearBusinessSession();
+    setKdsTvFullscreen(false);
     setAuthedSlug(null);
   };
 
@@ -468,93 +588,201 @@ export function BusinessApp() {
   };
 
   return (
-    <div className="app-shell is-business-portal" style={tenantThemeStyle}>
+    <div
+      className={`app-shell is-business-portal ${
+        kdsTvFullscreen && activeTab === 'kds' ? 'is-kds-tv-fullscreen' : ''
+      }`}
+      style={tenantThemeStyle}
+    >
       <div className="app-container is-business-container">
-        {/* Cabecera Ejecutiva del Portal del Negocio */}
-        <header className="biz-portal-header">
-          <div className="biz-portal-brand">
-            <BrandLogo tenant={activeTenant} showGreeting={false} />
-            <div className="biz-session-pills">
-              <span className="biz-user-chip">
-                Usuario: <strong>@{activeTenant.ownerUsername}</strong>
-              </span>
-              <span className="biz-live-indicator">
-                <span className="live-pulse-dot" />
-                KDS EN VIVO • {formatBs(stats.totalSales)} hoy
-              </span>
-            </div>
-          </div>
+        {/* Cabecera Ejecutiva (se oculta en Modo Pantalla Completa TV Cocina para maximizar las comandas) */}
+        {!(kdsTvFullscreen && activeTab === 'kds') && (
+          <>
+            <header className="biz-portal-header">
+              <div className="biz-portal-brand">
+                <BrandLogo tenant={activeTenant} showGreeting={false} />
+                <div className="biz-session-pills">
+                  <span className="biz-user-chip">
+                    Negocio: <strong>@{activeTenant.ownerUsername}</strong>
+                  </span>
+                  <span className="biz-live-indicator">
+                    <span className="live-pulse-dot" />
+                    EN VIVO • {formatBs(stats.totalSales)} hoy
+                  </span>
+                </div>
+              </div>
 
-          <div className="biz-portal-actions">
-            <button
-              type="button"
-              className={`biz-top-btn ${soundEnabled ? 'is-sound-on' : ''}`}
-              onClick={() => setSoundEnabled((s) => !s)}
+              <div className="biz-portal-actions">
+                <button
+                  type="button"
+                  className={`biz-top-btn ${soundEnabled ? 'is-sound-on' : ''}`}
+                  onClick={() => setSoundEnabled((s) => !s)}
+                >
+                  {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                  <span>{soundEnabled ? 'Timbre ON' : 'Silencio'}</span>
+                </button>
+
+                <a
+                  href={`/?negocio=${encodeURIComponent(activeTenant.slug)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="biz-top-btn"
+                >
+                  <ExternalLink size={15} />
+                  <span>Sección 1: Menú Clientes</span>
+                </a>
+
+                <button
+                  type="button"
+                  className="biz-top-btn is-logout"
+                  onClick={handleLogout}
+                >
+                  <LogOut size={15} />
+                  <span>Cerrar Sesión</span>
+                </button>
+              </div>
+            </header>
+
+            {/* Navegación clara de las Estaciones Operativas del Restaurante */}
+            <nav
+              className="master-tabs-row"
+              role="tablist"
+              aria-label="Estaciones del restaurante"
             >
-              {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
-              <span>{soundEnabled ? 'Timbre ON' : 'Silencio'}</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'caja'}
+                className={`master-tab-pill ${activeTab === 'caja' ? 'is-active' : ''}`}
+                onClick={() => switchStationTab('caja')}
+              >
+                <Calculator size={16} />
+                <span>Sección 2: Caja POS</span>
+                {stats.pendingPaymentsCount > 0 && (
+                  <span className="tab-alert-badge">{stats.pendingPaymentsCount}</span>
+                )}
+              </button>
 
-            <a
-              href={`/?negocio=${encodeURIComponent(activeTenant.slug)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="biz-top-btn"
-            >
-              <ExternalLink size={15} />
-              <span>Abrir Menú Público</span>
-            </a>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'kds'}
+                className={`master-tab-pill ${activeTab === 'kds' ? 'is-active' : ''}`}
+                onClick={() => switchStationTab('kds')}
+              >
+                <ChefHat size={16} />
+                <span>Sección 3: Cocina KDS ({stats.activeCount})</span>
+              </button>
 
-            <button
-              type="button"
-              className="biz-top-btn is-logout"
-              onClick={handleLogout}
-            >
-              <LogOut size={15} />
-              <span>Cerrar Sesión</span>
-            </button>
-          </div>
-        </header>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'menu'}
+                className={`master-tab-pill ${activeTab === 'menu' ? 'is-active' : ''}`}
+                onClick={() => switchStationTab('menu')}
+              >
+                <UtensilsCrossed size={16} />
+                <span>Menú, Precios y Config</span>
+              </button>
 
-        {/* Navegación de Módulos del Negocio */}
-        <nav className="master-tabs-row" role="tablist" aria-label="Módulos del negocio">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'kds'}
-            className={`master-tab-pill ${activeTab === 'kds' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('kds')}
-          >
-            <ChefHat size={16} />
-            <span>Comandas de Cocina ({stats.activeCount})</span>
-          </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'qr'}
+                className={`master-tab-pill ${activeTab === 'qr' ? 'is-active' : ''}`}
+                onClick={() => switchStationTab('qr')}
+              >
+                <QrCode size={16} />
+                <span>Códigos QR Mesas</span>
+              </button>
+            </nav>
+          </>
+        )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'menu'}
-            className={`master-tab-pill ${activeTab === 'menu' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('menu')}
-          >
-            <UtensilsCrossed size={16} />
-            <span>Menú, Precios y Acceso</span>
-          </button>
+        {/* ESTACIÓN 2: TERMINAL POS DE CAJAS (/caja) */}
+        {activeTab === 'caja' && (
+          <CashierPosView
+            tenant={activeTenant}
+            products={products}
+            orders={orders}
+            soundEnabled={soundEnabled}
+            onOrdersChanged={() => setOrders(loadTenantOrders(activeTenant.slug))}
+            onVerifyOnlinePayment={handleVerifyOnlinePayment}
+            onPreviewReceipt={setReceiptPreview}
+            onNotify={notify}
+          />
+        )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'qr'}
-            className={`master-tab-pill ${activeTab === 'qr' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('qr')}
-          >
-            <QrCode size={16} />
-            <span>Códigos QR Mesas</span>
-          </button>
-        </nav>
-
-        {/* MÓDULO 1: MONITOR DE COMANDAS PROFESIONALES DE COCINA */}
+        {/* ESTACIÓN 3: MONITOR EXCLUSIVO DE COCINA KDS (/cocina) */}
         {activeTab === 'kds' && (
           <section className="kds-section" aria-label="Tablero de Comandas de Cocina">
+            {/* RESUMEN DE PRODUCCIÓN AGRUPADO ("TOTAL EN FUEGO / FREIDORA") + BOTÓN MODO TV */}
+            <div className="fryer-summary-bar">
+              <div className="fryer-summary-head">
+                <div className="fryer-title-group">
+                  <span className="fryer-icon-pill">
+                    <Flame size={15} />
+                  </span>
+                  <div>
+                    <span className="fryer-eyebrow">
+                      RESUMEN EN FUEGO / FREIDORA ({fryerProductionSummary.orderCount}{' '}
+                      comandas activas)
+                    </span>
+                    <strong className="fryer-totals-line">
+                      {fryerProductionSummary.totalUnits} platos por sacar
+                      {fryerProductionSummary.goldenUnits > 0 &&
+                        ` • ${fryerProductionSummary.goldenUnits} Dorado`}
+                      {fryerProductionSummary.spicyUnits > 0 &&
+                        ` • ${fryerProductionSummary.spicyUnits} Picante`}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="fryer-right-controls">
+                  {kdsTvFullscreen && (
+                    <button
+                      type="button"
+                      className={`biz-top-btn ${soundEnabled ? 'is-sound-on' : ''}`}
+                      onClick={() => setSoundEnabled((s) => !s)}
+                    >
+                      {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                      <span>{soundEnabled ? 'Timbre ON' : 'Silencio'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className={`kds-tv-toggle-btn ${
+                      kdsTvFullscreen ? 'is-active' : ''
+                    }`}
+                    onClick={toggleKdsTvMode}
+                  >
+                    {kdsTvFullscreen ? (
+                      <>
+                        <Minimize2 size={14} />
+                        <span>Salir Modo TV</span>
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 size={14} />
+                        <span>Modo TV Pantalla Completa</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {fryerProductionSummary.groupedDishes.length > 0 && (
+                <div className="fryer-dishes-pills">
+                  {fryerProductionSummary.groupedDishes.map((d) => (
+                    <span key={d.title} className="fryer-dish-chip">
+                      <strong>{d.qty}×</strong> {d.title}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="kds-toolbar">
               <label className="kds-search-box">
                 <Search size={15} />
@@ -593,7 +821,7 @@ export function BusinessApp() {
                 className="secondary-warm-btn"
                 onClick={handleSimulateOrder}
               >
-                <BellRing size={14} /> Simular Comanda
+                <BellRing size={14} /> Simular Pedido Online
               </button>
             </div>
 
@@ -709,7 +937,7 @@ export function BusinessApp() {
           </section>
         )}
 
-        {/* MÓDULO 2: MENÚ, PROMOS, CREDENCIALES Y CAJA */}
+        {/* MÓDULO ADMINISTRACIÓN: MENÚ, PROMOS, CREDENCIALES Y ARQUEO */}
         {activeTab === 'menu' && (
           <div className="editor-stack">
             <div className="kpi-cards-grid">
@@ -814,7 +1042,7 @@ export function BusinessApp() {
                     />
                   </label>
                   <label className="form-field-label">
-                    <span>WhatsApp pedidos (+591)</span>
+                    <span>WhatsApp pedidos y comprobantes (+591)</span>
                     <input
                       type="tel"
                       className="form-text-input"
@@ -824,12 +1052,11 @@ export function BusinessApp() {
                   </label>
                 </div>
 
-                {/* Credenciales de Usuario y Contraseña del Negocio */}
                 <div className="checkout-grid-2">
                   <label className="form-field-label">
                     <span>
                       <KeyRound size={12} style={{ verticalAlign: 'middle' }} /> Usuario
-                      de acceso
+                      de acceso (Caja y Cocina)
                     </span>
                     <input
                       type="text"
@@ -994,7 +1221,7 @@ export function BusinessApp() {
                       width={48}
                       height={48}
                     />
-                    <span>QR Simple activo en el checkout de clientes.</span>
+                    <span>QR Simple activo en Menú Online y Caja POS.</span>
                   </div>
                 )}
 
@@ -1258,7 +1485,7 @@ export function BusinessApp() {
           </div>
         )}
 
-        {/* MÓDULO 3: GENERADOR DE CÓDIGOS QR */}
+        {/* MÓDULO QR: GENERADOR DE CÓDIGOS QR */}
         {activeTab === 'qr' && (
           <div className="qr-studio-grid">
             <div className="qr-controls-card">
@@ -1266,8 +1493,8 @@ export function BusinessApp() {
               <h3 className="sheet-title">Códigos QR de {activeTenant.name}</h3>
               <p className="customizer-desc">
                 Cada código QR abre el menú exclusivo de{' '}
-                <strong>{activeTenant.name}</strong> para tus clientes (sin mostrar
-                opciones administrativas) y autocompleta la mesa.
+                <strong>{activeTenant.name}</strong> para tus clientes (Sección 1) y
+                autocompleta la mesa o el pedido en línea desde casa.
               </p>
 
               <div className="qr-table-buttons">
@@ -1276,7 +1503,7 @@ export function BusinessApp() {
                   className={`choice-chip ${selectedQrTable === 0 ? 'is-selected' : ''}`}
                   onClick={() => setSelectedQrTable(0)}
                 >
-                  QR General (TikTok / WhatsApp)
+                  QR General (Pedidos desde Casa / Redes)
                 </button>
                 {Array.from(
                   { length: activeTenant.tableCount },

@@ -11,7 +11,17 @@ import {
 
 export type OrderModality = 'mesa' | 'llevar' | 'delivery';
 export type PaymentMethod = 'qr' | 'efectivo' | 'tarjeta';
+export type PaymentStatus = 'pendiente' | 'verificado';
+export type OrderSource = 'online' | 'caja';
 export type OrderStatus = 'nuevo' | 'preparando' | 'listo' | 'entregado' | 'cancelado';
+export type AppRouteView = 'customer' | 'caja' | 'cocina' | 'panel';
+
+export interface SavedCustomerProfile {
+  name: string;
+  phone: string;
+  address: string;
+  mapLink: string;
+}
 
 export interface OrderItemCustomization {
   cut: string;         // Presa: Pecho, Pierna, Entrepierna, Ala, Mixto
@@ -49,7 +59,11 @@ export interface OrderRecord {
   deliveryMapLink?: string;
   deliveryCoords?: { lat: number; lng: number };
   deliveryFeeBs?: number;
+  orderSource?: OrderSource;
   paymentMethod: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  cashReceivedBs?: number;
+  cashChangeBs?: number;
   paymentReceiptUrl?: string;
   generalNote?: string;
   items: OrderLineItem[];
@@ -70,6 +84,7 @@ const TENANTS_KEY = 'krokante_saas_tenants_v2';
 const CATALOG_KEY_PREFIX = 'krokante_saas_catalog_v2_';
 const ORDERS_KEY_PREFIX = 'krokante_saas_orders_v2_';
 const LAST_ORDER_KEY_PREFIX = 'krokante_saas_last_order_v2_';
+const CUSTOMER_PROFILE_KEY = 'krokante_saas_customer_profile_v1';
 const BUSINESS_SESSION_KEY = 'krokante_saas_business_session_v3';
 const CHANNEL_NAME = 'krokante_saas_multitenant_v2';
 
@@ -108,6 +123,30 @@ export function saveLastOrderId(slug: string, orderId: string | null): void {
     } else {
       localStorage.removeItem(`${LAST_ORDER_KEY_PREFIX}${slug}`);
     }
+  } catch {
+    // noop
+  }
+}
+
+export function loadSavedCustomerProfile(): SavedCustomerProfile {
+  try {
+    const raw = localStorage.getItem(CUSTOMER_PROFILE_KEY);
+    if (!raw) return { name: '', phone: '', address: '', mapLink: '' };
+    const p = JSON.parse(raw) as Partial<SavedCustomerProfile>;
+    return {
+      name: p.name ?? '',
+      phone: p.phone ?? '',
+      address: p.address ?? '',
+      mapLink: p.mapLink ?? '',
+    };
+  } catch {
+    return { name: '', phone: '', address: '', mapLink: '' };
+  }
+}
+
+export function saveCustomerProfile(profile: SavedCustomerProfile): void {
+  try {
+    localStorage.setItem(CUSTOMER_PROFILE_KEY, JSON.stringify(profile));
   } catch {
     // noop
   }
@@ -378,7 +417,9 @@ function buildSeedOrders(slug: string): OrderRecord[] {
       customerPhone: '71542310',
       modality: 'mesa',
       tableNumber: 4,
+      orderSource: 'online',
       paymentMethod: 'qr',
+      paymentStatus: 'verificado',
       generalNote: 'Traer servilletas y platos extra para niños',
       items: [
         {
@@ -415,7 +456,9 @@ function buildSeedOrders(slug: string): OrderRecord[] {
       customerPhone: '78921400',
       modality: 'delivery',
       deliveryAddress: 'Av. Principal #420, Edif. Sol Piso 3',
-      paymentMethod: 'efectivo',
+      orderSource: 'online',
+      paymentMethod: 'qr',
+      paymentStatus: 'pendiente',
       items: [
         {
           lineId: 'l2',
@@ -450,7 +493,9 @@ function buildSeedOrders(slug: string): OrderRecord[] {
       customerName: 'Camila Flores',
       customerPhone: '76511209',
       modality: 'llevar',
-      paymentMethod: 'qr',
+      orderSource: 'caja',
+      paymentMethod: 'efectivo',
+      paymentStatus: 'verificado',
       items: [
         {
           lineId: 'l3',
@@ -643,13 +688,24 @@ export function buildWhatsAppOrderMessage(
   if (effectiveMapUrl) {
     lines.push(`Ubicación GPS / Mapa: ${effectiveMapUrl}`);
   }
+  lines.push(
+    `Origen: *${order.orderSource === 'caja' ? 'Mostrador / Caja POS' : 'Pedido Online Web / QR'}*`
+  );
   lines.push(`Pago: *${getPaymentLabel(order.paymentMethod)}*`);
-  if (order.paymentMethod === 'qr') {
-    lines.push(
-      order.paymentReceiptUrl
-        ? 'Comprobante QR: Adjunto en Cuenta Maestra de Cocina'
-        : 'Comprobante QR: Por confirmar / enviar captura aquí'
-    );
+  if (order.orderSource !== 'caja') {
+    if (order.paymentMethod === 'qr') {
+      lines.push(
+        order.paymentReceiptUrl
+          ? 'Comprobante QR: Adjunto en sistema (envío copia por este chat a Caja)'
+          : 'Comprobante QR: *Enviar captura del comprobante aquí para verificación en Caja*'
+      );
+    } else {
+      lines.push(
+        `Estado en Caja: *${
+          order.paymentStatus === 'verificado' ? 'Pago Verificado' : 'Pago registrado (pendiente al entregar)'
+        }*`
+      );
+    }
   }
   lines.push('--------------------------------');
   lines.push('*DETALLE DEL PEDIDO:*');
@@ -682,7 +738,7 @@ export function buildWhatsAppOrderMessage(
   }
   lines.push(`*TOTAL: ${formatBs(order.totalBs)}*`);
   if (order.generalNote) lines.push(`Nota general: ${order.generalNote}`);
-  lines.push('_Registrado en vivo en Cuenta Maestra de Cocina_');
+  lines.push('_Enviado directo a Cocina y registrado en Caja POS_');
   return lines.join('\n');
 }
 
@@ -791,7 +847,9 @@ export function printThermalTicket(order: OrderRecord, tenant: TenantConfig): vo
       ${order.customerPhone ? `<div><strong>Cel:</strong> ${escapeHtml(order.customerPhone)}</div>` : ''}
       ${order.deliveryAddress ? `<div><strong>Dir:</strong> ${escapeHtml(order.deliveryAddress)}</div>` : ''}
       ${mapUrl ? `<div style="word-break:break-all;"><strong>Mapa:</strong> ${escapeHtml(mapUrl)}</div>` : ''}
-      <div><strong>Pago:</strong> ${escapeHtml(getPaymentLabel(order.paymentMethod))}</div>
+      <div><strong>Origen:</strong> ${order.orderSource === 'caja' ? 'CAJA POS' : 'PEDIDO ONLINE'}</div>
+      <div><strong>Pago:</strong> ${escapeHtml(getPaymentLabel(order.paymentMethod))} (${order.paymentStatus === 'verificado' || order.orderSource === 'caja' ? 'PAGADO ✓' : 'PENDIENTE CAJA'})</div>
+      ${order.cashReceivedBs ? `<div><strong>Recibido:</strong> ${formatBs(order.cashReceivedBs)} | <strong>Cambio:</strong> ${formatBs(order.cashChangeBs ?? 0)}</div>` : ''}
     </div>
     <hr />
     ${itemsHtml}
@@ -946,15 +1004,60 @@ export function toggleOrderLineCheck(
   return updated;
 }
 
-// ---------- ENRUTAMIENTO SEPARADO CLIENTE (/) VS NEGOCIOS (/panel) ----------
-const BUSINESS_PATHS = new Set(['panel', 'negocios', 'negocio', 'admin', 'cocina']);
+// Confirmar / verificar pago desde Caja (sincroniza sello verde en Cocina y Cliente)
+export function updateOrderPaymentStatus(
+  slug: string,
+  orderId: string,
+  nextPaymentStatus: PaymentStatus
+): OrderRecord[] {
+  const current = loadTenantOrders(slug);
+  const updated = current.map((ord) =>
+    ord.id === orderId
+      ? { ...ord, paymentStatus: nextPaymentStatus, updatedAt: Date.now() }
+      : ord
+  );
+  saveTenantOrders(slug, updated, 'payment_verified');
+  return updated;
+}
+
+// ---------- ENRUTAMIENTO EN 3 SECCIONES: CLIENTES (/), CAJA (/caja), COCINA (/cocina) Y ADMIN (/panel) ----------
+const BUSINESS_PATHS = new Set([
+  'panel',
+  'negocios',
+  'negocio',
+  'admin',
+  'cocina',
+  'kds',
+  'comandas',
+  'caja',
+  'cajas',
+  'pos',
+]);
+
+export function getRouteView(): AppRouteView {
+  if (typeof window === 'undefined') return 'customer';
+  const seg = window.location.pathname.split('/').filter(Boolean)[0]?.toLowerCase() ?? '';
+  const params = new URLSearchParams(window.location.search);
+  const vista = (params.get('vista') || params.get('estacion') || '').toLowerCase();
+
+  if (seg === 'caja' || seg === 'cajas' || seg === 'pos' || vista === 'caja') {
+    return 'caja';
+  }
+  if (seg === 'cocina' || seg === 'kds' || seg === 'comandas' || vista === 'cocina') {
+    return 'cocina';
+  }
+  if (
+    BUSINESS_PATHS.has(seg) ||
+    params.get('portal') === 'negocio' ||
+    vista === 'panel'
+  ) {
+    return 'panel';
+  }
+  return 'customer';
+}
 
 export function isBusinessPortalUrl(): boolean {
-  if (typeof window === 'undefined') return false;
-  const seg = window.location.pathname.split('/').filter(Boolean)[0]?.toLowerCase() ?? '';
-  if (BUSINESS_PATHS.has(seg)) return true;
-  const params = new URLSearchParams(window.location.search);
-  return params.get('portal') === 'negocio' || params.get('vista') === 'panel';
+  return getRouteView() !== 'customer';
 }
 
 export function navigateApp(path: string): void {

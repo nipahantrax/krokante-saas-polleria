@@ -2,12 +2,14 @@ import {
   Ban,
   BellRing,
   Bike,
+  Calculator,
   Check,
   CheckCircle2,
   ChefHat,
   Clock,
   Eye,
   Flame,
+  Globe,
   MapPin,
   MessageCircle,
   Phone,
@@ -74,6 +76,9 @@ export function KitchenComandaCard({
   const allLinesChecked =
     order.items.length > 0 && checkedLinesCount === order.items.length;
 
+  const isFromCaja = order.orderSource === 'caja';
+  const isPaymentVerified = isFromCaja || order.paymentStatus === 'verificado';
+
   const statusHeaderLabel =
     order.status === 'nuevo'
       ? 'NUEVA COMANDA'
@@ -112,6 +117,21 @@ export function KitchenComandaCard({
             <strong className="comanda-clock-val">{arrivalClock}</strong>
           </div>
         </header>
+
+        {/* Sello de Origen y Estado de Pago en Caja (CAJA POS vs ONLINE WHATSAPP) */}
+        <div
+          className={`comanda-origin-banner ${
+            isPaymentVerified ? 'is-paid' : 'is-pending-pay'
+          }`}
+        >
+          <span className="comanda-origin-left">
+            {isFromCaja ? <Calculator size={12} /> : <Globe size={12} />}
+            <span>{isFromCaja ? 'CAJA POS' : 'PEDIDO ONLINE'}</span>
+          </span>
+          <span className="comanda-origin-right">
+            {isPaymentVerified ? 'PAGO VERIFICADO ✓' : 'PAGO PENDIENTE CAJA'}
+          </span>
+        </div>
 
         {/* Sello de Canal (SALÓN MESA / PARA LLEVAR / DELIVERY) */}
         <div className={`comanda-channel-stamp mod-${order.modality}`}>

@@ -1,37 +1,37 @@
-# KROKANTE Cloud — Menú Digital QR & SaaS Multi-Tenant para Pollerías
+# KROKANTE Cloud — SaaS Multi-Tenant en 3 Estaciones para Pollerías (Menú QR + Caja POS + Cocina KDS)
 
-Aplicación web responsiva (celular, tablet, PC y Smart TV) para gestión de menú digital QR en Bolivianos (`Bs.`), personalización de platos, cobro con **QR Simple**, envío estructurado por **WhatsApp (`+591 76264631`)** y **Cuenta Maestra / Monitor de Comandas KDS en vivo**.
+Plataforma SaaS responsiva (celular, tablet, PC y Smart TV) en español con precios en Bolivianos (`Bs.`), diseñada alrededor de las **3 estaciones operativas reales** de una pollería moderna + panel administrativo por negocio.
 
-## Rutas separadas (Clientes vs Negocios)
+## Las 3 Secciones / Estaciones en Tiempo Real
 
-1. **Menú Digital para Clientes (`/`)**:
-   - Ejemplos: `/?negocio=krokante&mesa=4` o `/?negocio=polleria-don-pepe&mesa=2`
-   - Interfaz 100 % enfocada en el comensal (sin botones de cocina ni selectores administrativos).
-2. **Portal Privado para Negocios y Cocina (`/panel`)**:
-   - Cada pollería ingresa con su propio **usuario y contraseña** (o registra un nuevo local con sus propias credenciales):
-     - Demo 1 (`KROKANTE`): usuario `krokante` / clave `krokante2026`
-     - Demo 2 (`DON PEPE`): usuario `donpepe` / clave `pepe2026`
-   - Incluye **Tablero de Comandas Profesionales de Cocina** (estilo ticket térmico con riel, corte dentado, SLA en vivo y check individual por plato), **Menú/Precios/Credenciales** y **Generador de QR por Mesa**.
+1. **Sección 1 — Menú Público de Clientes (`/`)**:
+   - Ejemplos: `/?negocio=krokante&mesa=4` o `/?negocio=polleria-don-pepe`
+   - **En PC/Laptop (`>= 1100px`)**: layout de 2 columnas con barra lateral fija **"Tu Pedido en Vivo"** y sugerencias de bebidas/postres en 1 clic (sin barra inferior duplicada).
+   - **En Celular/Tablet**: categorías fijas al hacer scroll, control `− N +` directo en cada tarjeta, checkout express en Mesa QR y memoria automática de datos del cliente.
+   - **Flujo de Pedido Online desde Casa**: cuando un cliente confirma un pedido en línea, la comanda **entra directo a Cocina (`/cocina`)**, registra simultáneamente el **cobro pendiente en Caja (`/caja`)** y abre **WhatsApp (`+591 76264631`)** para que el cliente envíe su comprobante QR.
 
-- **Multi-Tenant por URL**: cambia entre negocios con `/?negocio=krokante`, `/?negocio=polleria-don-pepe` o `/{slug}`, con paleta de color primaria dinámica en variables CSS.
-- **Autocompletado de mesa QR**: escanea `/?negocio=krokante&mesa=4` y la modalidad **En mesa #4** se completa automáticamente.
-- **Personalizador de platos**: elige **presa** (*Pecho, Pierna, Entrepierna, Ala, Mixto*), **sabor**, **guarnición**, **salsas incluidas** y **extras en Bs.** (*Llajua, Mayonesa, Gaseosa, Queso Cheddar, Papas, Presa*).
-- **Flujo de pago y WhatsApp**: modalidad (*En mesa / Para llevar / Delivery con pin GPS*), **Pago QR Simple** con botón para guardar el QR y subir comprobante opcional, doble confirmación que registra el pedido en la **Cuenta Maestra** y abre WhatsApp con el ticket estructurado.
-- **Cuenta Maestra (PIN demo `1234`)**:
-  1. **Monitor de Comandas (KDS)**: tablero Kanban en 3 columnas (`Nuevo` → `En cocina` → `Listo`) con alerta sonora y vista del comprobante QR.
-  2. **Editor de Menú y Promos**: precios en `Bs.`, disponibilidad (*Disponible / Agotado*), visibilidad, subida de fotos, logo, QR de cobro, estado *Abierto / Cerrado* y banner de descuento editable.
-  3. **Generador de QR**: carteles PNG listos para imprimir por mesa (`Mesa #1`–`#12`) y enlace general para TikTok/WhatsApp Bio.
-- **Base de datos lista para Supabase**: esquema SQL completo en [`supabase/schema.sql`](supabase/schema.sql).
+2. **Sección 2 — Terminal Táctil POS de Caja (`/caja`)**:
+   - Protegido con usuario y contraseña del negocio.
+   - **Toma Rápida en Mostrador**: cuadrícula visual de fotos grandes donde el cajero toca las imágenes de los platos (*"1 pollo y 1 hamburguesa"*) para sumarlos en 1 clic, elige *Mostrador / Para llevar* o *Salón Mesa #*, ingresa nombre/NIT, calcula automáticamente el **cambio en efectivo en `Bs.`** (con billetes rápidos `Exacto`, `Bs. 50`, `Bs. 100`, `Bs. 200`), o muestra el QR Simple, y pulsa **`ACEPTAR, COBRAR Y ENVIAR A COCINA`**.
+   - **Bandeja de Pagos Online / WhatsApp**: recibe los registros de pago de pedidos online para revisar el comprobante enviado por WhatsApp y confirmar con 1 clic **`Confirmar Pago Verificado`**, actualizando en vivo el sello en Cocina y en la pantalla del cliente.
 
-## Desarrollo local
+3. **Sección 3 — Monitor Exclusivo de Cocina KDS (`/cocina`)**:
+   - Protegido con usuario y contraseña del negocio.
+   - **Comandas estilo Ticket Térmico Profesional**: riel de 3 pasos (`PASO 1 Nuevas en Cola` → `PASO 2 En Cocina / Fuego` → `PASO 3 Listas p/ Despacho`), sello de origen y pago (`CAJA POS • PAGO VERIFICADO ✓` vs `PEDIDO ONLINE • PAGO PENDIENTE CAJA / VERIFICADO ✓`), marcado individual por plato (`✓`), cronómetro SLA e impresión térmica de 80mm.
+   - **Resumen Agrupado en Fuego / Freidora**: barra superior que suma todas las unidades activas por plato y sabor (*Dorado vs Picante*).
+   - **Modo TV Pantalla Completa**: modo oscuro de alto contraste para monitores o Smart TVs colgados en cocina.
+
+4. **Administración, Menú y QR por Negocio (`/panel`)**:
+   - Cuentas demo listas para probar:
+     - **KROKANTE**: usuario `krokante` / clave `krokante2026`
+     - **DON PEPE**: usuario `donpepe` / clave `pepe2026`
+   - Editor de precios en `Bs.`, stock en vivo (*Disponible / Agotado*), credenciales, promos, arqueo CSV y generador de carteles QR PNG por mesa.
+   - Esquema SQL Multi-Tenant listo para Supabase en [`supabase/schema.sql`](supabase/schema.sql).
+
+## Desarrollo y Compilación
 
 ```bash
 npm install
 npm run dev
-```
-
-## Compilación para producción
-
-```bash
 npm run build
 ```

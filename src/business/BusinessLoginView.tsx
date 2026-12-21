@@ -2,12 +2,14 @@ import { FormEvent, useState } from 'react';
 import {
   ArrowLeft,
   Building2,
+  Calculator,
   ChefHat,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
   PlusCircle,
+  Settings,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
@@ -19,16 +21,21 @@ import {
   saveBusinessSession,
 } from '../utils/tenantStore';
 
+export type StationTarget = 'caja' | 'cocina' | 'panel';
+
 interface BusinessLoginViewProps {
-  onAuthenticated: (tenant: TenantConfig) => void;
+  initialStation?: StationTarget;
+  onAuthenticated: (tenant: TenantConfig, targetStation: StationTarget) => void;
   onGoToPublicMenu: (slug?: string) => void;
 }
 
 export function BusinessLoginView({
+  initialStation = 'caja',
   onAuthenticated,
   onGoToPublicMenu,
 }: BusinessLoginViewProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [station, setStation] = useState<StationTarget>(initialStation);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -51,14 +58,14 @@ export function BusinessLoginView({
       return;
     }
     setErrorMsg('');
-    onAuthenticated(res.tenant);
+    onAuthenticated(res.tenant, station);
   };
 
   const handleQuickDemoLogin = (tenant: TenantConfig) => {
     const res = authenticateBusiness(tenant.ownerUsername, tenant.ownerPassword);
     if (res.ok) {
       setErrorMsg('');
-      onAuthenticated(res.tenant);
+      onAuthenticated(res.tenant, station);
     }
   };
 
@@ -100,8 +107,15 @@ export function BusinessLoginView({
       loginAt: Date.now(),
     });
     setErrorMsg('');
-    onAuthenticated(created);
+    onAuthenticated(created, station);
   };
+
+  const stationTitle =
+    station === 'caja'
+      ? 'Terminal POS de Caja (/caja)'
+      : station === 'cocina'
+      ? 'Monitor de Comandas Cocina (/cocina)'
+      : 'Administración y Menú (/panel)';
 
   return (
     <div className="biz-auth-shell">
@@ -114,22 +128,56 @@ export function BusinessLoginView({
           <ArrowLeft size={16} />
           <span>Ir al Menú de Clientes</span>
         </button>
-        <span className="biz-cloud-badge">KROKANTE CLOUD • EMPRESAS</span>
+        <span className="biz-cloud-badge">KROKANTE CLOUD • ESTACIONES</span>
       </div>
 
       <div className="biz-auth-card">
         <div className="biz-auth-brand">
           <div className="biz-auth-icon">
-            <ChefHat size={30} />
+            {station === 'caja' ? (
+              <Calculator size={28} />
+            ) : station === 'cocina' ? (
+              <ChefHat size={30} />
+            ) : (
+              <Settings size={28} />
+            )}
           </div>
           <div>
-            <span className="biz-eyebrow">PORTAL PRIVADO PARA POLLERÍAS</span>
-            <h1 className="biz-auth-title">Acceso de Negocio y Cocina</h1>
+            <span className="biz-eyebrow">ACCESO PRIVADO POR RESTAURANTE</span>
+            <h1 className="biz-auth-title">{stationTitle}</h1>
             <p className="biz-auth-subtitle">
-              Cada restaurante ingresa con su propio usuario y contraseña para gestionar
-              sus comandas en vivo, menú en Bs. y códigos QR.
+              Elige tu estación de trabajo e ingresa con el usuario y contraseña de tu
+              pollería.
             </p>
           </div>
+        </div>
+
+        {/* Selector de Estación Operativa al iniciar sesión */}
+        <div className="biz-station-picker" role="group" aria-label="Elegir estación">
+          <button
+            type="button"
+            className={`biz-station-pill ${station === 'caja' ? 'is-active' : ''}`}
+            onClick={() => setStation('caja')}
+          >
+            <Calculator size={15} />
+            <span>Caja POS</span>
+          </button>
+          <button
+            type="button"
+            className={`biz-station-pill ${station === 'cocina' ? 'is-active' : ''}`}
+            onClick={() => setStation('cocina')}
+          >
+            <ChefHat size={15} />
+            <span>Cocina KDS</span>
+          </button>
+          <button
+            type="button"
+            className={`biz-station-pill ${station === 'panel' ? 'is-active' : ''}`}
+            onClick={() => setStation('panel')}
+          >
+            <Settings size={15} />
+            <span>Admin / QR</span>
+          </button>
         </div>
 
         <div className="biz-auth-mode-tabs" role="tablist">
@@ -204,14 +252,22 @@ export function BusinessLoginView({
             {errorMsg && <p className="pin-error-msg">{errorMsg}</p>}
 
             <button type="submit" className="biz-submit-btn">
-              <Lock size={16} /> Entrar al Panel de mi Negocio
+              <Lock size={16} />
+              <span>
+                Entrar a{' '}
+                {station === 'caja'
+                  ? 'Caja POS'
+                  : station === 'cocina'
+                  ? 'Monitor de Cocina'
+                  : 'Administración'}
+              </span>
             </button>
 
             {/* Accesos Demo Rápidos para probar separación por cuenta */}
             <div className="biz-demo-box">
               <div className="biz-demo-head">
                 <ShieldCheck size={15} />
-                <span>Cuentas demo listas para probar (1 clic por negocio):</span>
+                <span>Cuentas demo listas para entrar en 1 clic:</span>
               </div>
               <div className="biz-demo-grid">
                 {availableTenants.slice(0, 4).map((t) => (
@@ -322,7 +378,7 @@ export function BusinessLoginView({
             {errorMsg && <p className="pin-error-msg">{errorMsg}</p>}
 
             <button type="submit" className="biz-submit-btn">
-              <PlusCircle size={16} /> Crear Pollería y Entrar al Panel
+              <PlusCircle size={16} /> Crear Pollería y Abrir Estación
             </button>
           </form>
         )}

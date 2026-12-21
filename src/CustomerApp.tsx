@@ -11,8 +11,10 @@ import {
   ArrowRight,
   Bell,
   Bike,
-  Building2,
+  Calculator,
   Check,
+  CheckCircle2,
+  ChefHat,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -26,12 +28,15 @@ import {
   MapPin,
   Menu,
   MessageCircle,
+  Minus,
   Pencil,
   Plus,
   QrCode,
   Search,
+  Settings,
   ShoppingBag,
   SlidersHorizontal,
+  Sparkles,
   Store,
   Tag,
   Trash2,
@@ -67,6 +72,7 @@ import {
   hexToRgba,
   isSafeHttpUrl,
   loadLastOrderId,
+  loadSavedCustomerProfile,
   loadTenantOrders,
   loadTenantProducts,
   loadTenants,
@@ -77,6 +83,7 @@ import {
   OrderRecord,
   PaymentMethod,
   sanitizeText,
+  saveCustomerProfile,
   saveLastOrderId,
   subscribeRealtime,
 } from './utils/tenantStore';
@@ -103,6 +110,8 @@ export function CustomerApp() {
     return Number.isFinite(num) && num >= 1 && num <= 50 ? num : null;
   }, []);
 
+  const savedProfile = useMemo(() => loadSavedCustomerProfile(), []);
+
   const [products, setProducts] = useState<ProductItem[]>(() =>
     loadTenantProducts(activeSlug)
   );
@@ -118,7 +127,10 @@ export function CustomerApp() {
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
 
-  const [modality, setModality] = useState<OrderModality>('mesa');
+  // Si escaneó QR de mesa (?mesa=4) abre directo en Mesa; desde casa puede cambiar a Llevar o Delivery
+  const [modality, setModality] = useState<OrderModality>(
+    initialTableFromQr ? 'mesa' : 'llevar'
+  );
   const [tableNumber, setTableNumber] = useState<number>(initialTableFromQr ?? 1);
   const [pickupTime, setPickupTime] = useState<string>(PICKUP_TIME_OPTIONS[0]);
 
@@ -176,11 +188,11 @@ export function CustomerApp() {
   });
   const [promoApplied, setPromoApplied] = useState(false);
 
-  // Datos de checkout (con GPS y link exacto de Maps tanto en Para llevar como en Delivery!)
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [deliveryMapLink, setDeliveryMapLink] = useState('');
+  // Datos de checkout recordados automáticamente en localStorage para clientes recurrentes
+  const [customerName, setCustomerName] = useState(savedProfile.name);
+  const [customerPhone, setCustomerPhone] = useState(savedProfile.phone);
+  const [deliveryAddress, setDeliveryAddress] = useState(savedProfile.address);
+  const [deliveryMapLink, setDeliveryMapLink] = useState(savedProfile.mapLink);
   const [deliveryCoords, setDeliveryCoords] = useState<{ lat: number; lng: number } | undefined>(
     undefined
   );
@@ -190,7 +202,7 @@ export function CustomerApp() {
   const [generalNote, setGeneralNote] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
 
-  // Seguimiento persistente del último pedido del cliente
+  // Seguimiento persistente del último pedido del cliente (cocina + verificación de pago en Caja)
   const [lastPlacedOrderId, setLastPlacedOrderId] = useState<string | null>(() =>
     loadLastOrderId(activeSlug)
   );
@@ -229,7 +241,7 @@ export function CustomerApp() {
 
   useEffect(() => {
     if (!activeTenant) return;
-    document.title = `${activeTenant.name} — Menú Digital QR & Pedidos en Bs.`;
+    document.title = `${activeTenant.name} — Menú Digital QR & Pedidos Online en Bs.`;
     getEffectivePaymentQrUrl(activeTenant).then(setPaymentQrUrl).catch(() => {});
   }, [activeTenant]);
 
@@ -248,7 +260,7 @@ export function CustomerApp() {
     return () => window.clearInterval(timer);
   }, [heroPaused]);
 
-  // Sincronización en tiempo real entre pestañas (actualiza estado del pedido del cliente y catálogo)
+  // Sincronización en tiempo real entre pestañas (actualiza estado en Cocina y verificación de Caja)
   useEffect(() => {
     return subscribeRealtime((_eventType, eventSlug) => {
       setTenants(loadTenants());
@@ -290,7 +302,29 @@ export function CustomerApp() {
     [cart]
   );
 
+  // Mapa rápido de cantidades por producto para mostrar control inline − N + en cada tarjeta
+  const cartQtyByProduct = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of cart) {
+      map[item.productId] = (map[item.productId] ?? 0) + item.qty;
+    }
+    return map;
+  }, [cart]);
+
   const visibleCatalog = useMemo(() => products.filter((p) => !p.hidden), [products]);
+
+  // Sugerencias inteligentes 1-clic (bebidas, postres o guarniciones que aún no están en el carrito)
+  const quickUpsellProducts = useMemo(() => {
+    const inCartIds = new Set(cart.map((c) => c.productId));
+    return visibleCatalog
+      .filter(
+        (p) =>
+          p.available !== false &&
+          !inCartIds.has(p.id) &&
+          (p.category === 'drinks' || p.category === 'desserts' || p.category === 'sides')
+      )
+      .slice(0, 3);
+  }, [cart, visibleCatalog]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -444,6 +478,24 @@ export function CustomerApp() {
     );
   };
 
+  const decrementProductFromCart = (productId: string) => {
+    setCart((prev) => {
+      let targetIndex = -1;
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (prev[i].productId === productId) {
+          targetIndex = i;
+          break;
+        }
+      }
+      if (targetIndex === -1) return prev;
+      return prev
+        .map((entry, idx) =>
+          idx === targetIndex ? { ...entry, qty: entry.qty - 1 } : entry
+        )
+        .filter((entry) => entry.qty > 0);
+    });
+  };
+
   const updateCartLineQty = (lineId: string, delta: number) => {
     setCart((prev) =>
       prev
@@ -518,6 +570,7 @@ export function CustomerApp() {
     }
   };
 
+  // Pedido Online: va DIRECTO a Cocina (/cocina) + envía registro de pago a Caja (/caja) + abre WhatsApp para comprobante
   const handleConfirmOrder = (e: FormEvent) => {
     e.preventDefault();
     if (!activeTenant.isOpen) {
@@ -531,7 +584,10 @@ export function CustomerApp() {
       setCheckoutError('Ingresa tu nombre para identificar tu pedido.');
       return;
     }
+    const cleanPhone = sanitizeText(customerPhone.trim(), 20);
+    const cleanAddress = sanitizeText(deliveryAddress.trim(), 120);
     const cleanMapLink = deliveryMapLink.trim();
+
     if (cleanMapLink && !isSafeHttpUrl(cleanMapLink)) {
       setCheckoutError(
         'El enlace de dirección debe comenzar con https:// (ej. link de Google Maps).'
@@ -540,7 +596,7 @@ export function CustomerApp() {
     }
     if (
       modality === 'delivery' &&
-      !deliveryAddress.trim() &&
+      !cleanAddress &&
       !deliveryCoords &&
       !cleanMapLink
     ) {
@@ -548,19 +604,29 @@ export function CustomerApp() {
       return;
     }
 
+    // Recordar datos del cliente para su próximo pedido en 1 clic
+    saveCustomerProfile({
+      name: cleanName,
+      phone: cleanPhone,
+      address: cleanAddress || savedProfile.address,
+      mapLink: cleanMapLink || savedProfile.mapLink,
+    });
+
     setCheckoutError('');
     const created = createNewOrder(activeTenant.slug, {
       customerName: cleanName,
-      customerPhone: sanitizeText(customerPhone.trim(), 20),
+      customerPhone: cleanPhone,
       modality,
       tableNumber: modality === 'mesa' ? tableNumber : undefined,
       pickupTime: modality === 'llevar' ? pickupTime : undefined,
       deliveryAddress:
-        modality !== 'mesa' ? sanitizeText(deliveryAddress.trim(), 120) || undefined : undefined,
+        modality !== 'mesa' ? cleanAddress || undefined : undefined,
       deliveryMapLink: modality !== 'mesa' && cleanMapLink ? cleanMapLink : undefined,
       deliveryCoords: modality !== 'mesa' ? deliveryCoords : undefined,
       deliveryFeeBs: deliveryFeeBs > 0 ? deliveryFeeBs : undefined,
+      orderSource: 'online',
       paymentMethod,
+      paymentStatus: 'pendiente',
       paymentReceiptUrl:
         paymentMethod === 'qr' && paymentReceiptUrl ? paymentReceiptUrl : undefined,
       generalNote: sanitizeText(generalNote.trim(), 120) || undefined,
@@ -614,8 +680,8 @@ export function CustomerApp() {
     : '';
 
   return (
-    <div className="app-shell" style={tenantThemeStyle}>
-      <div className="app-container">
+    <div className="app-shell is-customer-portal" style={tenantThemeStyle}>
+      <div className="app-container is-customer-container">
         {!activeTenant.isOpen && (
           <div className="store-closed-banner" role="alert">
             <span>
@@ -665,7 +731,7 @@ export function CustomerApp() {
                 setShowAllCombos(true);
               }}
             >
-              <LayoutGrid size={16} /> Menú
+              <LayoutGrid size={16} /> Menú Completo
             </button>
             <button
               type="button"
@@ -737,106 +803,110 @@ export function CustomerApp() {
           </div>
         </header>
 
-        {/* CONTENIDO DEL MENÚ DIGITAL PARA CLIENTES */}
-        <>
-          {/* SELECTOR DE MODALIDAD + BUSCADOR */}
-          <div className="search-and-mode-wrap">
-            <div className="service-mode-strip">
-              <div className="mode-pills-group" role="group" aria-label="Modalidad">
-                <button
-                  type="button"
-                  className={`mode-pill-btn ${modality === 'mesa' ? 'is-active' : ''}`}
-                  onClick={() => setModality('mesa')}
-                >
-                  <Utensils size={13} /> En mesa
-                </button>
-                <button
-                  type="button"
-                  className={`mode-pill-btn ${modality === 'llevar' ? 'is-active' : ''}`}
-                  onClick={() => setModality('llevar')}
-                >
-                  <Store size={13} /> Para llevar
-                </button>
-                <button
-                  type="button"
-                  className={`mode-pill-btn ${
-                    modality === 'delivery' ? 'is-active' : ''
-                  }`}
-                  onClick={() => setModality('delivery')}
-                >
-                  <Bike size={13} /> Delivery
-                </button>
+        {/* SELECTOR DE MODALIDAD + BUSCADOR */}
+        <div className="search-and-mode-wrap">
+          <div className="service-mode-strip">
+            <div className="mode-pills-group" role="group" aria-label="Modalidad">
+              <button
+                type="button"
+                className={`mode-pill-btn ${modality === 'mesa' ? 'is-active' : ''}`}
+                onClick={() => setModality('mesa')}
+              >
+                <Utensils size={13} /> En mesa
+              </button>
+              <button
+                type="button"
+                className={`mode-pill-btn ${modality === 'llevar' ? 'is-active' : ''}`}
+                onClick={() => setModality('llevar')}
+              >
+                <Store size={13} /> Para llevar
+              </button>
+              <button
+                type="button"
+                className={`mode-pill-btn ${
+                  modality === 'delivery' ? 'is-active' : ''
+                }`}
+                onClick={() => setModality('delivery')}
+              >
+                <Bike size={13} /> Delivery Online
+              </button>
 
-                {modality === 'mesa' && (
-                  <select
-                    aria-label="Número de mesa"
-                    className="table-select-pill"
-                    value={tableNumber}
-                    onChange={(e) => setTableNumber(Number(e.target.value))}
-                  >
-                    {Array.from(
-                      { length: activeTenant.tableCount },
-                      (_, i) => i + 1
-                    ).map((n) => (
-                      <option key={n} value={n}>
-                        Mesa #{n}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              {liveTrackedOrder && (
-                <button
-                  type="button"
-                  className="active-order-chip"
-                  onClick={() => setReceiptModalOrder(liveTrackedOrder)}
+              {modality === 'mesa' && (
+                <select
+                  aria-label="Número de mesa"
+                  className="table-select-pill"
+                  value={tableNumber}
+                  onChange={(e) => setTableNumber(Number(e.target.value))}
                 >
-                  <span className="live-pulse-dot" />
-                  <span>
-                    Tu orden #{liveTrackedOrder.folio}:{' '}
-                    {getStatusLabel(liveTrackedOrder.status)}
-                  </span>
-                </button>
+                  {Array.from(
+                    { length: activeTenant.tableCount },
+                    (_, i) => i + 1
+                  ).map((n) => (
+                    <option key={n} value={n}>
+                      Mesa #{n}
+                    </option>
+                  ))}
+                </select>
               )}
             </div>
 
-              <div className="search-row" role="search">
-                <label className="search-box" aria-label="Buscar en el menú">
-                  <Search size={19} strokeWidth={2} className="search-icon" />
-                  <input
-                    type="text"
-                    className="search-input"
-                    placeholder="Busca tu pollo favorito, cubetas, hamburguesas o bebidas..."
-                    value={searchQuery}
-                    maxLength={80}
-                    onChange={(e) => setSearchQuery(sanitizeText(e.target.value, 80))}
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      className="search-clear-btn"
-                      aria-label="Limpiar búsqueda"
-                      onClick={() => setSearchQuery('')}
-                    >
-                      ×
-                    </button>
-                  )}
-                </label>
+            {liveTrackedOrder && (
+              <button
+                type="button"
+                className="active-order-chip"
+                onClick={() => setReceiptModalOrder(liveTrackedOrder)}
+              >
+                <span className="live-pulse-dot" />
+                <span>
+                  Orden #{liveTrackedOrder.folio}:{' '}
+                  {getStatusLabel(liveTrackedOrder.status)} •{' '}
+                  {liveTrackedOrder.paymentStatus === 'verificado'
+                    ? 'Pago OK ✓'
+                    : 'Pago en Caja'}
+                </span>
+              </button>
+            )}
+          </div>
 
+          <div className="search-row" role="search">
+            <label className="search-box" aria-label="Buscar en el menú">
+              <Search size={19} strokeWidth={2} className="search-icon" />
+              <input
+                type="text"
+                className="search-input"
+                placeholder="Busca tu pollo favorito, cubetas, hamburguesas o bebidas..."
+                value={searchQuery}
+                maxLength={80}
+                onChange={(e) => setSearchQuery(sanitizeText(e.target.value, 80))}
+              />
+              {searchQuery && (
                 <button
                   type="button"
-                  className={`filter-btn ${
-                    quickFilter !== 'all' || sortBy !== 'featured' ? 'is-active' : ''
-                  }`}
-                  aria-label="Filtrar y ordenar platos"
-                  onClick={() => setFilterOpen(true)}
+                  className="search-clear-btn"
+                  aria-label="Limpiar búsqueda"
+                  onClick={() => setSearchQuery('')}
                 >
-                  <SlidersHorizontal size={20} strokeWidth={2} />
+                  ×
                 </button>
-              </div>
-            </div>
+              )}
+            </label>
 
+            <button
+              type="button"
+              className={`filter-btn ${
+                quickFilter !== 'all' || sortBy !== 'featured' ? 'is-active' : ''
+              }`}
+              aria-label="Filtrar y ordenar platos"
+              onClick={() => setFilterOpen(true)}
+            >
+              <SlidersHorizontal size={20} strokeWidth={2} />
+            </button>
+          </div>
+        </div>
+
+        {/* GRILLA RESPONSIVA DE 2 COLUMNAS EN PC/LAPTOP: MENÚ A LA IZQUIERDA + TU PEDIDO EN VIVO A LA DERECHA */}
+        <div className="customer-main-grid">
+          <div className="customer-menu-column">
             {/* BANNER HERO PROMOCIONAL */}
             <section
               className="hero-banner"
@@ -928,45 +998,47 @@ export function CustomerApp() {
               </div>
             </section>
 
-            {/* 7 CATEGORÍAS CIRCULARES */}
-            <nav className="categories-strip" aria-label="Categorías del menú">
-              {DEFAULT_CATEGORIES.map((cat) => {
-                const active = activeCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={`category-item ${active ? 'is-active' : ''}`}
-                    aria-pressed={active}
-                    onClick={() => {
-                      setActiveCategory(cat.id);
-                      if (cat.id === 'all') {
-                        setShowAllCombos(false);
-                        if (activeTab === 'menu') setActiveTab('home');
-                      } else {
-                        setShowAllCombos(true);
-                      }
-                    }}
-                  >
-                    <span className="category-avatar">
-                      <img
-                        src={cat.image}
-                        alt={cat.label}
-                        className={
-                          cat.id === 'all' || cat.id === 'buckets'
-                            ? 'is-bucket-focus'
-                            : undefined
+            {/* 7 CATEGORÍAS CIRCULARES STICKY AL HACER SCROLL */}
+            <div className="categories-sticky-wrap">
+              <nav className="categories-strip" aria-label="Categorías del menú">
+                {DEFAULT_CATEGORIES.map((cat) => {
+                  const active = activeCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={`category-item ${active ? 'is-active' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        setActiveCategory(cat.id);
+                        if (cat.id === 'all') {
+                          setShowAllCombos(false);
+                          if (activeTab === 'menu') setActiveTab('home');
+                        } else {
+                          setShowAllCombos(true);
                         }
-                        width={68}
-                        height={68}
-                        loading="eager"
-                      />
-                    </span>
-                    <span className="category-label">{cat.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
+                      }}
+                    >
+                      <span className="category-avatar">
+                        <img
+                          src={cat.image}
+                          alt={cat.label}
+                          className={
+                            cat.id === 'all' || cat.id === 'buckets'
+                              ? 'is-bucket-focus'
+                              : undefined
+                          }
+                          width={68}
+                          height={68}
+                          loading="eager"
+                        />
+                      </span>
+                      <span className="category-label">{cat.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
 
             {/* ENCABEZADO COMBOS POPULARES */}
             <section aria-labelledby="combos-populares-heading">
@@ -995,7 +1067,7 @@ export function CustomerApp() {
               </div>
             </section>
 
-            {/* TARJETAS DE COMBOS */}
+            {/* TARJETAS DE COMBOS CON CONTROL INLINE − N + */}
             {filteredProducts.length === 0 ? (
               <div className="empty-state-card">
                 <p className="empty-state-title">
@@ -1028,12 +1100,14 @@ export function CustomerApp() {
                 {filteredProducts.map((product, index) => {
                   const liked = Boolean(likedIds[product.id]);
                   const soldOut = product.available === false;
-                  const displayTitle = product.title;
+                  const qtyInCart = cartQtyByProduct[product.id] ?? 0;
 
                   return (
                     <article
                       key={product.id}
-                      className={`combo-card ${soldOut ? 'is-soldout' : ''}`}
+                      className={`combo-card ${soldOut ? 'is-soldout' : ''} ${
+                        qtyInCart > 0 ? 'is-in-cart' : ''
+                      }`}
                       style={{ animationDelay: `${Math.min(index, 6) * 40}ms` }}
                     >
                       <div className="combo-card-top">
@@ -1093,8 +1167,8 @@ export function CustomerApp() {
                           setCustomizingProduct(product);
                         }}
                       >
-                        <h3 className="combo-title" title={displayTitle}>
-                          {displayTitle}
+                        <h3 className="combo-title" title={product.title}>
+                          {product.title}
                         </h3>
                       </button>
 
@@ -1112,27 +1186,55 @@ export function CustomerApp() {
                       <div className="combo-footer">
                         <span className="combo-price">{formatBs(product.priceBs)}</span>
                         <div className="combo-card-actions">
-                          {!soldOut && product.allowCustomization !== false && (
+                          {!soldOut &&
+                            product.allowCustomization !== false &&
+                            qtyInCart === 0 && (
+                              <button
+                                type="button"
+                                className="combo-customize-link"
+                                onClick={() => {
+                                  setEditingCartLine(null);
+                                  setCustomizingProduct(product);
+                                }}
+                              >
+                                Elegir presa
+                              </button>
+                            )}
+
+                          {qtyInCart > 0 && !soldOut ? (
+                            <div
+                              className="card-inline-stepper"
+                              aria-label={`Cantidad de ${product.title} en tu pedido`}
+                            >
+                              <button
+                                type="button"
+                                className="card-step-btn"
+                                aria-label={`Quitar 1 ${product.title}`}
+                                onClick={() => decrementProductFromCart(product.id)}
+                              >
+                                <Minus size={13} strokeWidth={2.8} />
+                              </button>
+                              <span className="card-step-qty">{qtyInCart}</span>
+                              <button
+                                type="button"
+                                className="card-step-btn is-plus"
+                                aria-label={`Agregar otro ${product.title}`}
+                                onClick={() => quickAddProduct(product)}
+                              >
+                                <Plus size={13} strokeWidth={2.8} />
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              className="combo-customize-link"
-                              onClick={() => {
-                                setEditingCartLine(null);
-                                setCustomizingProduct(product);
-                              }}
+                              className="combo-add-btn"
+                              disabled={soldOut}
+                              aria-label={`Agregar ${product.title} al pedido`}
+                              onClick={() => quickAddProduct(product)}
                             >
-                              Elegir presa
+                              <Plus size={17} strokeWidth={2.8} />
                             </button>
                           )}
-                          <button
-                            type="button"
-                            className="combo-add-btn"
-                            disabled={soldOut}
-                            aria-label={`Agregar ${product.title} al pedido`}
-                            onClick={() => quickAddProduct(product)}
-                          >
-                            <Plus size={17} strokeWidth={2.8} />
-                          </button>
                         </div>
                       </div>
                     </article>
@@ -1186,11 +1288,223 @@ export function CustomerApp() {
                 </div>
               </section>
             )}
-          </>
+          </div>
+
+          {/* COLUMNA DERECHA STICKY EN PC/LAPTOP (>= 1100px): TU PEDIDO EN VIVO + UPSELL 1-CLIC */}
+          <aside className="desktop-cart-sidebar" aria-label="Tu pedido en vivo">
+            <div className="desktop-cart-card">
+              <div className="desktop-cart-head">
+                <div>
+                  <span className="eyebrow-tag">
+                    {modality === 'mesa'
+                      ? `SALÓN • MESA #${tableNumber}`
+                      : modality === 'llevar'
+                      ? 'PEDIDO PARA LLEVAR'
+                      : 'PEDIDO DELIVERY A CASA'}
+                  </span>
+                  <h3 className="desktop-cart-title">
+                    Tu Pedido ({totalCartItems})
+                  </h3>
+                </div>
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    className="icon-tiny-btn"
+                    title="Vaciar pedido"
+                    aria-label="Vaciar pedido"
+                    onClick={() => {
+                      setCart([]);
+                      triggerToast('Carrito vaciado');
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+
+              {liveTrackedOrder && (
+                <button
+                  type="button"
+                  className={`sidebar-live-tracker status-${liveTrackedOrder.status}`}
+                  onClick={() => setReceiptModalOrder(liveTrackedOrder)}
+                >
+                  <span className="live-pulse-dot" />
+                  <div className="sidebar-tracker-copy">
+                    <strong>
+                      Orden #{liveTrackedOrder.folio}:{' '}
+                      {getStatusLabel(liveTrackedOrder.status)}
+                    </strong>
+                    <small>
+                      {liveTrackedOrder.paymentStatus === 'verificado'
+                        ? '✓ Pago verificado por Caja'
+                        : '⏳ Envía comprobante a Caja por WhatsApp'}
+                    </small>
+                  </div>
+                  <ArrowRight size={14} />
+                </button>
+              )}
+
+              {cart.length === 0 ? (
+                <div className="sidebar-empty-box">
+                  <ShoppingBag size={26} strokeWidth={1.7} />
+                  <p>Tu pedido está vacío</p>
+                  <small>
+                    Toca <strong>+</strong> en cualquier plato para enviarlo directo a
+                    cocina y registrar tu pago en caja.
+                  </small>
+                </div>
+              ) : (
+                <>
+                  <div className="sidebar-cart-items">
+                    {cart.map((entry) => (
+                      <div key={entry.lineId} className="sidebar-cart-row">
+                        <img src={entry.image} alt={entry.title} width={46} height={46} />
+                        <div className="sidebar-cart-info">
+                          <strong>{entry.title}</strong>
+                          {entry.customization.cut && (
+                            <small>
+                              {entry.customization.cut} •{' '}
+                              {entry.customization.preparation}
+                            </small>
+                          )}
+                          <div className="sidebar-row-foot">
+                            <span className="sidebar-row-price">
+                              {formatBs(entry.unitPriceBs * entry.qty)}
+                            </span>
+                            <button
+                              type="button"
+                              className="edit-line-btn"
+                              onClick={() => {
+                                const found = products.find(
+                                  (p) => p.id === entry.productId
+                                );
+                                if (found) {
+                                  setEditingCartLine(entry);
+                                  setCustomizingProduct(found);
+                                }
+                              }}
+                            >
+                              <Pencil size={10} /> Editar
+                            </button>
+                          </div>
+                        </div>
+                        <div className="qty-controls">
+                          <button
+                            type="button"
+                            className="qty-btn"
+                            onClick={() => updateCartLineQty(entry.lineId, -1)}
+                          >
+                            −
+                          </button>
+                          <span style={{ fontSize: '12.5px', fontWeight: 800 }}>
+                            {entry.qty}
+                          </span>
+                          <button
+                            type="button"
+                            className="qty-btn is-plus"
+                            onClick={() => updateCartLineQty(entry.lineId, 1)}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* UPSELL RÁPIDO EN 1 CLIC */}
+                  {quickUpsellProducts.length > 0 && (
+                    <div className="upsell-strip">
+                      <span className="upsell-title">
+                        <Sparkles size={12} /> ¿Le sumas bebida o postre en 1 clic?
+                      </span>
+                      <div className="upsell-chips-row">
+                        {quickUpsellProducts.map((up) => (
+                          <button
+                            key={up.id}
+                            type="button"
+                            className="upsell-chip-btn"
+                            onClick={() => quickAddProduct(up)}
+                          >
+                            <span>+ {up.title.split(' ').slice(0, 2).join(' ')}</span>
+                            <strong>{formatBs(up.priceBs)}</strong>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeTenant.promo.enabled && (
+                    <div className="promo-toggle-bar">
+                      <span>Cupón {activeTenant.promo.discountPct}% DCTO</span>
+                      <button
+                        type="button"
+                        className={`promo-pill-btn ${promoApplied ? 'is-applied' : ''}`}
+                        onClick={() => setPromoApplied((prev) => !prev)}
+                      >
+                        {promoApplied ? '✓ Aplicado' : `Aplicar ${promoPct}%`}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="cart-summary">
+                    <div className="summary-line">
+                      <span>Subtotal</span>
+                      <span>{formatBs(subtotalBs)}</span>
+                    </div>
+                    {promoApplied && discountBs > 0 && (
+                      <div
+                        className="summary-line"
+                        style={{ color: '#1c7c44', fontWeight: 700 }}
+                      >
+                        <span>Descuento ({promoPct}%)</span>
+                        <span>−{formatBs(discountBs)}</span>
+                      </div>
+                    )}
+                    {deliveryFeeBs > 0 && (
+                      <div className="summary-line">
+                        <span>Delivery</span>
+                        <span>{formatBs(deliveryFeeBs)}</span>
+                      </div>
+                    )}
+                    <div className="summary-line is-total">
+                      <span>Total</span>
+                      <span>{formatBs(totalBs)}</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="checkout-primary-btn"
+                    onClick={() => setCartOpen(true)}
+                  >
+                    <span>Confirmar Pedido • {formatBs(totalBs)}</span>
+                    <ArrowRight size={16} />
+                  </button>
+                  <p className="sidebar-dispatch-hint">
+                    Va directo a <strong>Cocina</strong> y registra el pago en{' '}
+                    <strong>Caja</strong> para enviar tu comprobante por WhatsApp.
+                  </p>
+                </>
+              )}
+            </div>
+          </aside>
+        </div>
       </div>
 
-      {/* BARRA INFERIOR EXCLUSIVA PARA CLIENTES CON ESTADO EN VIVO */}
+      {/* DOCK INFERIOR SOLO PARA MÓVIL / TABLET (< 1100px) — SIN DUPLICARSE EN PC */}
       <div className="bottom-nav-dock">
+        {totalCartItems > 0 && !cartOpen && (
+          <button
+            type="button"
+            className="mobile-floating-cart-bar"
+            onClick={() => setCartOpen(true)}
+          >
+            <span className="floating-cart-count">{totalCartItems}</span>
+            <span className="floating-cart-label">Ver Tu Pedido y Confirmar</span>
+            <strong className="floating-cart-total">{formatBs(totalBs)} →</strong>
+          </button>
+        )}
+
         {liveTrackedOrder && (
           <button
             type="button"
@@ -1199,14 +1513,18 @@ export function CustomerApp() {
           >
             <span className="live-pulse-dot" />
             <span>
-              Pedido <strong>#{liveTrackedOrder.folio}</strong>:{' '}
-              <strong>{getStatusLabel(liveTrackedOrder.status)}</strong>
+              Orden <strong>#{liveTrackedOrder.folio}</strong>:{' '}
+              <strong>{getStatusLabel(liveTrackedOrder.status)}</strong> (
+              {liveTrackedOrder.paymentStatus === 'verificado'
+                ? 'Pago OK ✓'
+                : 'Pago en Caja'}
+              )
             </span>
-            <span className="live-order-bar-cta">Ver estado →</span>
+            <span className="live-order-bar-cta">Ver →</span>
           </button>
         )}
 
-        <nav className="bottom-nav" aria-label="Navegación principal">
+        <nav className="bottom-nav" aria-label="Navegación principal móvil">
           <button
             type="button"
             className={`nav-tab-btn ${activeTab === 'home' ? 'is-active' : ''}`}
@@ -1315,7 +1633,7 @@ export function CustomerApp() {
         />
       )}
 
-      {/* MODAL TU PEDIDO — GPS / Link Exacto en Para llevar Y Delivery + QR + WhatsApp */}
+      {/* MODAL CHECKOUT ONLINE — ENVÍO DIRECTO A COCINA + REGISTRO DE PAGO EN CAJA + WHATSAPP */}
       {cartOpen && (
         <div className="modal-backdrop" onClick={() => setCartOpen(false)}>
           <div
@@ -1329,9 +1647,9 @@ export function CustomerApp() {
             <div className="sheet-header">
               <div>
                 <span className="eyebrow-tag">
-                  WHATSAPP +{activeTenant.countryPrefix} {activeTenant.whatsappLocal} Y COCINA
+                  DIRECTO A COCINA + REGISTRO DE PAGO EN CAJA
                 </span>
-                <h3 className="sheet-title">Tu Pedido ({totalCartItems})</h3>
+                <h3 className="sheet-title">Confirmar Tu Pedido ({totalCartItems})</h3>
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 {cart.length > 0 && (
@@ -1450,9 +1768,31 @@ export function CustomerApp() {
                   ))}
                 </div>
 
-                {/* BLOQUE 1: Modalidad + GPS / Link exacto en Para llevar Y Delivery */}
+                {/* UPSELL EN 1 CLIC ANTES DE PAGAR */}
+                {quickUpsellProducts.length > 0 && (
+                  <div className="upsell-strip" style={{ marginTop: 10 }}>
+                    <span className="upsell-title">
+                      <Sparkles size={12} /> ¿Te falta bebida, papas o postre?
+                    </span>
+                    <div className="upsell-chips-row">
+                      {quickUpsellProducts.map((up) => (
+                        <button
+                          key={up.id}
+                          type="button"
+                          className="upsell-chip-btn"
+                          onClick={() => quickAddProduct(up)}
+                        >
+                          <span>+ {up.title}</span>
+                          <strong>{formatBs(up.priceBs)}</strong>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* BLOQUE 1: Modalidad (ultra-corto en Mesa QR, completo con GPS/Maps en Llevar y Delivery) */}
                 <div className="checkout-form-card">
-                  <span className="eyebrow-tag">1. MODALIDAD DE ENTREGA</span>
+                  <span className="eyebrow-tag">1. ¿CÓMO RECIBIRÁS TU PEDIDO?</span>
                   <div className="choice-chips-wrap">
                     <button
                       type="button"
@@ -1478,6 +1818,16 @@ export function CustomerApp() {
                       <Bike size={13} /> Delivery (+{formatBs(activeTenant.deliveryFeeBs)})
                     </button>
                   </div>
+
+                  {modality === 'mesa' && (
+                    <div className="table-qr-express-banner">
+                      <QrCode size={16} />
+                      <span>
+                        Estás pidiendo para <strong>Salón • Mesa #{tableNumber}</strong>.
+                        Solo escribe tu nombre y pasa directo a cocina.
+                      </span>
+                    </div>
+                  )}
 
                   <div className="checkout-grid-2">
                     <label className="form-field-label">
@@ -1513,7 +1863,7 @@ export function CustomerApp() {
                       </label>
                     ) : (
                       <label className="form-field-label">
-                        <span>Tu Celular</span>
+                        <span>Tu Celular / WhatsApp</span>
                         <input
                           type="tel"
                           className="form-text-input"
@@ -1543,14 +1893,14 @@ export function CustomerApp() {
                     </label>
                   )}
 
-                  {/* GPS y Link de Google Maps disponibles en PARA LLEVAR (opcional) y DELIVERY (obligatorio) */}
+                  {/* GPS y Link de Google Maps en PARA LLEVAR y DELIVERY */}
                   {(modality === 'delivery' || modality === 'llevar') && (
                     <div className="delivery-gps-box">
                       <label className="form-field-label">
                         <span>
                           {modality === 'delivery'
-                            ? 'Dirección exacta o referencia *'
-                            : 'Tu dirección o referencia (opcional, si requieres envío)'}
+                            ? 'Dirección exacta de tu domicilio *'
+                            : 'Dirección o referencia (opcional)'}
                         </span>
                         <input
                           type="text"
@@ -1564,7 +1914,7 @@ export function CustomerApp() {
 
                       <label className="form-field-label">
                         <span>
-                          Link de Google Maps / Ubicación exacta{' '}
+                          Link de Google Maps / Pin exacto{' '}
                           {modality === 'llevar' ? '(opcional)' : '(recomendado)'}
                         </span>
                         <div className="map-link-input-row">
@@ -1612,9 +1962,11 @@ export function CustomerApp() {
                   )}
                 </div>
 
-                {/* BLOQUE 2: Pago por QR Simple */}
+                {/* BLOQUE 2: Registro de Pago para Caja + Comprobante por WhatsApp */}
                 <div className="checkout-form-card">
-                  <span className="eyebrow-tag">2. MÉTODO DE PAGO</span>
+                  <span className="eyebrow-tag">
+                    2. REGISTRO DE PAGO EN CAJA Y COMPROBANTE
+                  </span>
                   <div className="choice-chips-wrap">
                     {(
                       [
@@ -1649,7 +2001,13 @@ export function CustomerApp() {
                       )}
                       <div className="payment-qr-details">
                         <strong>{activeTenant.paymentBankLabel}</strong>
-                        <p>Escanea o guarda el QR para transferir {formatBs(totalBs)}.</p>
+                        <p>
+                          Transfiere <strong>{formatBs(totalBs)}</strong>. Tu orden pasa{' '}
+                          <strong>directo a Cocina</strong> y se registra en{' '}
+                          <strong>Caja</strong> para que envíes tu comprobante por
+                          WhatsApp (+{activeTenant.countryPrefix}{' '}
+                          {activeTenant.whatsappLocal}).
+                        </p>
                         <div className="upload-buttons-row">
                           {paymentQrUrl && (
                             <a
@@ -1664,8 +2022,8 @@ export function CustomerApp() {
                             <Upload size={13} />
                             <span>
                               {paymentReceiptUrl
-                                ? 'Comprobante ✓'
-                                : 'Subir comprobante'}
+                                ? 'Comprobante adjunto ✓'
+                                : 'Adjuntar captura (opcional)'}
                             </span>
                             <input
                               type="file"
@@ -1694,11 +2052,11 @@ export function CustomerApp() {
                   )}
 
                   <label className="form-field-label">
-                    <span>Nota general (opcional)</span>
+                    <span>Nota para cocina o caja (opcional)</span>
                     <input
                       type="text"
                       className="form-text-input"
-                      placeholder="Ej. Cambio de Bs. 200, factura NIT..."
+                      placeholder="Ej. Cambio de Bs. 200, factura NIT, salsas aparte..."
                       value={generalNote}
                       maxLength={100}
                       onChange={(e) => setGeneralNote(e.target.value)}
@@ -1765,7 +2123,7 @@ export function CustomerApp() {
                   <MessageCircle size={18} />
                   <span>
                     {activeTenant.isOpen
-                      ? `Confirmar y enviar por WhatsApp • ${formatBs(totalBs)}`
+                      ? `Enviar a Cocina y Mandar Comprobante • ${formatBs(totalBs)}`
                       : 'Local Cerrado Temporalmente'}
                   </span>
                 </button>
@@ -1775,7 +2133,7 @@ export function CustomerApp() {
         </div>
       )}
 
-      {/* COMPROBANTE Y SEGUIMIENTO EN VIVO */}
+      {/* COMPROBANTE Y SEGUIMIENTO EN VIVO (COCINA + VERIFICACIÓN DE PAGO EN CAJA) */}
       {receiptModalOrder && (
         <div className="modal-backdrop" onClick={() => setReceiptModalOrder(null)}>
           <div
@@ -1788,9 +2146,9 @@ export function CustomerApp() {
             <div className="sheet-grab-bar" />
             <div className="sheet-header">
               <div>
-                <span className="eyebrow-tag">PEDIDO ENVIADO A COCINA Y WHATSAPP</span>
+                <span className="eyebrow-tag">ENVIADO A COCINA + REGISTRADO EN CAJA</span>
                 <h3 className="sheet-title">
-                  Pedido #{receiptModalOrder.folio} Confirmado
+                  Pedido #{receiptModalOrder.folio} en Marcha
                 </h3>
               </div>
               <button
@@ -1802,52 +2160,80 @@ export function CustomerApp() {
               </button>
             </div>
 
-            <p className="customizer-desc">
-              Tu pedido ya fue recibido por la cocina de{' '}
-              <strong>{activeTenant.name}</strong>. Puedes seguir su preparación en
-              tiempo real aquí o confirmar por WhatsApp{' '}
-              <strong>
-                +{activeTenant.countryPrefix} {activeTenant.whatsappLocal}
-              </strong>
-              .
-            </p>
-
             {(() => {
-              const liveStatus =
-                orders.find((o) => o.id === receiptModalOrder.id)?.status ??
-                receiptModalOrder.status;
+              const liveOrder =
+                orders.find((o) => o.id === receiptModalOrder.id) ?? receiptModalOrder;
+              const liveStatus = liveOrder.status;
+              const isPaidVerified = liveOrder.paymentStatus === 'verificado';
+
               return (
-                <div className="tracker-steps">
+                <>
                   <div
-                    className={`tracker-step ${
-                      liveStatus === 'nuevo' ? 'is-current' : 'is-done'
+                    className={`customer-pay-verify-banner ${
+                      isPaidVerified ? 'is-verified' : 'is-pending'
                     }`}
                   >
-                    1. Nuevo
+                    {isPaidVerified ? (
+                      <>
+                        <CheckCircle2 size={18} />
+                        <div>
+                          <strong>Pago verificado por Caja ✓</strong>
+                          <p>
+                            El cajero confirmó tu pago de {formatBs(liveOrder.totalBs)}.
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <Clock size={18} />
+                        <div>
+                          <strong>
+                            Registro de pago enviado a Caja ({formatBs(liveOrder.totalBs)})
+                          </strong>
+                          <p>
+                            Envía la foto/captura de tu comprobante por WhatsApp al{' '}
+                            <strong>
+                              +{activeTenant.countryPrefix} {activeTenant.whatsappLocal}
+                            </strong>{' '}
+                            para que Caja lo valide mientras Cocina prepara tu orden.
+                          </p>
+                        </div>
+                      </>
+                    )}
                   </div>
-                  <div
-                    className={`tracker-step ${
-                      liveStatus === 'preparando'
-                        ? 'is-current'
-                        : liveStatus === 'listo' || liveStatus === 'entregado'
-                        ? 'is-done'
-                        : ''
-                    }`}
-                  >
-                    2. En cocina
+
+                  <div className="tracker-steps">
+                    <div
+                      className={`tracker-step ${
+                        liveStatus === 'nuevo' ? 'is-current' : 'is-done'
+                      }`}
+                    >
+                      1. Recibido
+                    </div>
+                    <div
+                      className={`tracker-step ${
+                        liveStatus === 'preparando'
+                          ? 'is-current'
+                          : liveStatus === 'listo' || liveStatus === 'entregado'
+                          ? 'is-done'
+                          : ''
+                      }`}
+                    >
+                      2. En Cocina
+                    </div>
+                    <div
+                      className={`tracker-step ${
+                        liveStatus === 'listo'
+                          ? 'is-current'
+                          : liveStatus === 'entregado'
+                          ? 'is-done'
+                          : ''
+                      }`}
+                    >
+                      3. Listo
+                    </div>
                   </div>
-                  <div
-                    className={`tracker-step ${
-                      liveStatus === 'listo'
-                        ? 'is-current'
-                        : liveStatus === 'entregado'
-                        ? 'is-done'
-                        : ''
-                    }`}
-                  >
-                    3. Listo
-                  </div>
-                </div>
+                </>
               );
             })()}
 
@@ -1859,7 +2245,9 @@ export function CustomerApp() {
                 className="checkout-primary-btn is-whatsapp"
               >
                 <MessageCircle size={18} />
-                <span>Abrir WhatsApp ({activeTenant.whatsappLocal})</span>
+                <span>
+                  Enviar Comprobante por WhatsApp ({activeTenant.whatsappLocal})
+                </span>
               </a>
 
               <button
@@ -1872,14 +2260,14 @@ export function CustomerApp() {
                   triggerToast('Ticket copiado al portapapeles');
                 }}
               >
-                <Copy size={15} /> Copiar Ticket del Pedido
+                <Copy size={15} /> Copiar Detalle del Pedido
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* MENÚ LATERAL EXCLUSIVO PARA CLIENTES */}
+      {/* MENÚ LATERAL DE CLIENTES + ACCESOS RÁPIDOS A LAS ESTACIONES DEL PERSONAL */}
       {drawerOpen && (
         <div
           className="modal-backdrop is-left-drawer"
@@ -1973,7 +2361,29 @@ export function CustomerApp() {
             )}
 
             <div className="customer-biz-footer">
-              <p>¿Tienes una pollería o eres personal del local?</p>
+              <p>Estaciones operativas del restaurante (con usuario y clave):</p>
+              <button
+                type="button"
+                className="customer-biz-link is-pos-station"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  navigateApp('/caja');
+                }}
+              >
+                <Calculator size={14} />
+                <span>Estación 2: Terminal Caja POS →</span>
+              </button>
+              <button
+                type="button"
+                className="customer-biz-link is-kds-station"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  navigateApp('/cocina');
+                }}
+              >
+                <ChefHat size={14} />
+                <span>Estación 3: Monitor de Cocina →</span>
+              </button>
               <button
                 type="button"
                 className="customer-biz-link"
@@ -1982,8 +2392,8 @@ export function CustomerApp() {
                   navigateApp('/panel');
                 }}
               >
-                <Building2 size={14} />
-                <span>Portal para Negocios →</span>
+                <Settings size={14} />
+                <span>Administración y Menú →</span>
               </button>
             </div>
           </aside>
