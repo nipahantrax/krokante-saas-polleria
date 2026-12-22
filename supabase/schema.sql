@@ -104,6 +104,10 @@ create table if not exists public.restaurant_tables (
   zone text not null default 'Salón Principal',
   is_enabled boolean not null default true,
   manual_state text not null default 'auto' check (manual_state in ('auto', 'ocupada')),
+  x_pct numeric(5, 2) not null default 50,
+  y_pct numeric(5, 2) not null default 50,
+  shape text not null default 'square' check (shape in ('round', 'square', 'rect')),
+  rotation integer not null default 0 check (rotation in (0, 90)),
   updated_at timestamptz not null default now(),
   unique (tenant_id, table_number)
 );

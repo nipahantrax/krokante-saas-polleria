@@ -4,17 +4,13 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
-  ExternalLink,
   MessageCircle,
   Plus,
-  Power,
-  QrCode,
-  Users,
   Utensils,
 } from 'lucide-react';
+import { ShowroomFloorView } from '../components/ShowroomFloorView';
 import { TenantConfig } from '../data/menuData';
 import {
-  buildTenantUrl,
   computeLiveTablesOverview,
   createTableReservation,
   findConflictingReservation,
@@ -26,10 +22,7 @@ import {
   RestaurantTable,
   sanitizeText,
   TableReservation,
-  toggleTenantTableEnabled,
-  updateOrderStatus,
   updateReservationStatus,
-  updateTenantTableConfig,
 } from '../utils/tenantStore';
 
 interface LiveTablesManagerViewProps {
@@ -55,7 +48,6 @@ export function LiveTablesManagerView({
   const [resFilter, setResFilter] = useState<'hoy' | 'activas' | 'todas'>('activas');
   const [showNewResForm, setShowNewResForm] = useState(false);
 
-  // Formulario rápido para reserva telefónica o presencial desde Caja
   const [newDate, setNewDate] = useState(todayISO);
   const [newTime, setNewTime] = useState('20:00');
   const [newGuests, setNewGuests] = useState(4);
@@ -68,20 +60,6 @@ export function LiveTablesManagerView({
     () => computeLiveTablesOverview(tables, orders, reservations),
     [orders, reservations, tables]
   );
-
-  const counts = useMemo(() => {
-    let free = 0;
-    let occupied = 0;
-    let reserved = 0;
-    let disabled = 0;
-    for (const item of liveOverview) {
-      if (item.liveState === 'libre') free++;
-      else if (item.liveState === 'ocupada') occupied++;
-      else if (item.liveState === 'reservada') reserved++;
-      else disabled++;
-    }
-    return { free, occupied, reserved, disabled };
-  }, [liveOverview]);
 
   const filteredReservations = useMemo(() => {
     const sorted = [...reservations].sort((a, b) =>
@@ -99,57 +77,6 @@ export function LiveTablesManagerView({
     }
     return sorted;
   }, [resFilter, reservations, todayISO]);
-
-  const handleToggleEnabled = (tableNum: number, currentlyEnabled: boolean) => {
-    toggleTenantTableEnabled(tenant.slug, tableNum, tenant.tableCount);
-    onDataChanged();
-    onNotify(
-      currentlyEnabled
-        ? `Mesa #${tableNum} deshabilitada en vivo`
-        : `Mesa #${tableNum} habilitada en vivo`
-    );
-  };
-
-  const handleCycleCapacity = (table: RestaurantTable) => {
-    const steps = [2, 4, 6, 8];
-    const nextCap = steps[(steps.indexOf(table.capacity) + 1) % steps.length] || 4;
-    updateTenantTableConfig(
-      tenant.slug,
-      table.number,
-      { capacity: nextCap },
-      tenant.tableCount
-    );
-    onDataChanged();
-    onNotify(`Mesa #${table.number} ajustada a ${nextCap} personas`);
-  };
-
-  const handleToggleManualOccupancy = (
-    table: RestaurantTable,
-    activeOrder: OrderRecord | null,
-    seatedRes: TableReservation | null
-  ) => {
-    if (activeOrder) {
-      updateOrderStatus(tenant.slug, activeOrder.id, 'entregado');
-    }
-    if (seatedRes) {
-      updateReservationStatus(tenant.slug, seatedRes.id, 'completada');
-    }
-    const isCurrentlyOccupied =
-      Boolean(activeOrder) || Boolean(seatedRes) || table.manualState === 'ocupada';
-
-    updateTenantTableConfig(
-      tenant.slug,
-      table.number,
-      { manualState: isCurrentlyOccupied ? 'auto' : 'ocupada' },
-      tenant.tableCount
-    );
-    onDataChanged();
-    onNotify(
-      isCurrentlyOccupied
-        ? `Mesa #${table.number} liberada y lista para nuevos clientes`
-        : `Mesa #${table.number} marcada como Ocupada en vivo`
-    );
-  };
 
   const handleChangeReservationStatus = (
     res: TableReservation,
@@ -223,156 +150,17 @@ export function LiveTablesManagerView({
 
   return (
     <div className="tables-manager-stack">
-      {/* Cabecera en vivo del Salón */}
-      <div className="online-inbox-header">
-        <div>
-          <span className="eyebrow-tag">
-            CONTROL DE SALÓN EN VIVO • {tenant.name.toUpperCase()}
-          </span>
-          <h3 className="sheet-title">
-            Mapa de Mesas Habilitadas, QR Sin Filas y Reservas
-          </h3>
-          <p className="customizer-desc">
-            Habilita o libera mesas en 1 clic. Cuando un cliente escanea el QR de su
-            mesa (ej. <strong>Mesa #1</strong>), se marca ocupada automáticamente y su
-            pedido entra directo a Cocina sin hacer fila en Caja.
-          </p>
-        </div>
-
-        <div className="live-floor-counters">
-          <span className="floor-stat-pill is-free">
-            <span className="floor-dot" /> {counts.free} Libres
-          </span>
-          <span className="floor-stat-pill is-reserved">
-            <span className="floor-dot" /> {counts.reserved} Reservadas hoy
-          </span>
-          <span className="floor-stat-pill is-occupied">
-            <span className="floor-dot" /> {counts.occupied} Ocupadas
-          </span>
-          {counts.disabled > 0 && (
-            <span className="floor-stat-pill is-disabled">
-              {counts.disabled} Deshabilitadas
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Grilla de Mesas del Negocio con Controles en Vivo */}
-      <div className="staff-tables-grid">
-        {liveOverview.map((info) => {
-          const {
-            table,
-            liveState,
-            activeOrder,
-            activeSeatedReservation,
-            nextTodayReservation,
-          } = info;
-          const qrTableUrl = buildTenantUrl(tenant.slug, table.number);
-
-          return (
-            <article
-              key={table.number}
-              className={`staff-table-card state-${liveState}`}
-            >
-              <div className="staff-table-head">
-                <div>
-                  <h4>Mesa #{table.number}</h4>
-                  <small>{table.zone}</small>
-                </div>
-
-                <span className={`floor-state-badge state-${liveState}`}>
-                  {liveState === 'libre'
-                    ? 'LIBRE'
-                    : liveState === 'ocupada'
-                    ? 'OCUPADA'
-                    : liveState === 'reservada'
-                    ? `RES. ${nextTodayReservation?.timeSlot}`
-                    : 'DESHABILITADA'}
-                </span>
-              </div>
-
-              <div className="staff-table-status-detail">
-                {activeOrder ? (
-                  <p>
-                    Orden activa: <strong>#{activeOrder.folio}</strong> (
-                    {activeOrder.customerName})
-                  </p>
-                ) : activeSeatedReservation ? (
-                  <p>
-                    Reserva en mesa: <strong>{activeSeatedReservation.customerName}</strong>{' '}
-                    (#{activeSeatedReservation.code})
-                  </p>
-                ) : nextTodayReservation ? (
-                  <p>
-                    Reservada hoy <strong>{nextTodayReservation.timeSlot} hrs</strong> —{' '}
-                    {nextTodayReservation.customerName} ({nextTodayReservation.guests}p)
-                  </p>
-                ) : !table.enabled ? (
-                  <p>Cerrada temporalmente para clientes</p>
-                ) : (
-                  <p>Habilitada para escaneo QR o reserva</p>
-                )}
-              </div>
-
-              <div className="staff-table-actions">
-                <button
-                  type="button"
-                  className="staff-tbl-btn is-pos"
-                  disabled={!table.enabled}
-                  onClick={() => onOpenPosForTable(table.number)}
-                >
-                  <Utensils size={12} /> Pedido POS
-                </button>
-
-                <button
-                  type="button"
-                  className="staff-tbl-btn"
-                  disabled={!table.enabled}
-                  onClick={() =>
-                    handleToggleManualOccupancy(
-                      table,
-                      activeOrder,
-                      activeSeatedReservation
-                    )
-                  }
-                >
-                  {liveState === 'ocupada' ? 'Liberar Mesa' : 'Marcar Ocupada'}
-                </button>
-
-                <button
-                  type="button"
-                  className="staff-tbl-btn"
-                  title="Cambiar capacidad de personas"
-                  onClick={() => handleCycleCapacity(table)}
-                >
-                  <Users size={12} /> {table.capacity}p
-                </button>
-
-                <button
-                  type="button"
-                  className={`staff-tbl-btn ${
-                    table.enabled ? 'is-disable' : 'is-enable'
-                  }`}
-                  onClick={() => handleToggleEnabled(table.number, table.enabled)}
-                >
-                  <Power size={12} />
-                  <span>{table.enabled ? 'Deshabilitar' : 'Habilitar'}</span>
-                </button>
-
-                <a
-                  href={qrTableUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="staff-tbl-btn is-qr-link"
-                  title={`Simular escaneo QR de Mesa #${table.number}`}
-                >
-                  <QrCode size={12} /> Abrir QR Mesa #{table.number} <ExternalLink size={11} />
-                </a>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+      {/* Showroom Interactivo 2.5D en Caja POS (arrastrar, añadir, quitar, habilitar o tomar pedido) */}
+      <ShowroomFloorView
+        tenant={tenant}
+        liveTables={liveOverview}
+        reservations={reservations}
+        isStaffContext
+        onSelectTableForMenu={onOpenPosForTable}
+        onTablesMutated={onDataChanged}
+        onReservationCreated={() => onDataChanged()}
+        onNotify={onNotify}
+      />
 
       {/* Agenda de Reservas por Día y Hora */}
       <div className="online-inbox-header">
@@ -525,8 +313,8 @@ export function LiveTablesManagerView({
         <div className="empty-state-card">
           <p className="empty-state-title">No hay reservas en este filtro</p>
           <p className="empty-state-desc">
-            Las reservas creadas por los clientes desde el menú público aparecerán aquí
-            en tiempo real.
+            Las reservas creadas por los clientes desde el Showroom aparecerán aquí en
+            tiempo real.
           </p>
         </div>
       ) : (

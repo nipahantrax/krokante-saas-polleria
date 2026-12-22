@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { DishCustomizerModal } from './components/DishCustomizerModal';
+import { ShowroomFloorView } from './components/ShowroomFloorView';
 import { TableMapReservationModal } from './components/TableMapReservationModal';
 import {
   CHICKEN_CUTS,
@@ -139,6 +140,10 @@ export function CustomerApp() {
   );
   const [tablesModalMode, setTablesModalMode] = useState<'walkin' | 'reserve' | null>(
     null
+  );
+  // ANTES DE VER EL MENÚ: abrir primero el Showroom realista de mesas (salvo que entre con ?mesa=X directo desde un QR físico)
+  const [customerStage, setCustomerStage] = useState<'showroom' | 'menu'>(() =>
+    initialTableFromQr ? 'menu' : 'showroom'
   );
   const [seatedFromQrOrMap, setSeatedFromQrOrMap] = useState<boolean>(
     Boolean(initialTableFromQr)
@@ -351,12 +356,21 @@ export function CustomerApp() {
     setModality('mesa');
     setTableNumber(num);
     setSeatedFromQrOrMap(true);
+    setCustomerStage('menu');
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.set('mesa', String(num));
       window.history.replaceState({}, '', url.toString());
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-    triggerToast(`¡Mesa #${num} abierta! Marca tu pedido sin hacer fila.`);
+    triggerToast(`¡Mesa #${num} abierta! Ahora elige tus platos del menú.`);
+  };
+
+  const handleReturnToShowroom = () => {
+    setCustomerStage('showroom');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const likedCount = useMemo(
@@ -784,20 +798,35 @@ export function CustomerApp() {
           <nav className="desktop-top-nav" aria-label="Navegación del menú">
             <button
               type="button"
-              className={`desktop-nav-pill ${activeTab === 'home' ? 'is-active' : ''}`}
+              className={`desktop-nav-pill ${
+                customerStage === 'showroom' ? 'is-active' : ''
+              }`}
+              onClick={handleReturnToShowroom}
+            >
+              <CalendarDays size={16} /> Salón de Mesas ({freeTablesCount} libres)
+            </button>
+            <button
+              type="button"
+              className={`desktop-nav-pill ${
+                customerStage === 'menu' && activeTab === 'home' ? 'is-active' : ''
+              }`}
               onClick={() => {
+                setCustomerStage('menu');
                 setActiveTab('home');
                 setShowAllCombos(false);
                 setActiveCategory('all');
                 setQuickFilter('all');
               }}
             >
-              <Home size={16} /> Inicio
+              <Home size={16} /> Destacados
             </button>
             <button
               type="button"
-              className={`desktop-nav-pill ${activeTab === 'menu' ? 'is-active' : ''}`}
+              className={`desktop-nav-pill ${
+                customerStage === 'menu' && activeTab === 'menu' ? 'is-active' : ''
+              }`}
               onClick={() => {
+                setCustomerStage('menu');
                 setActiveTab('menu');
                 setQuickFilter('all');
                 setShowAllCombos(true);
@@ -807,8 +836,11 @@ export function CustomerApp() {
             </button>
             <button
               type="button"
-              className={`desktop-nav-pill ${activeTab === 'offers' ? 'is-active' : ''}`}
+              className={`desktop-nav-pill ${
+                customerStage === 'menu' && activeTab === 'offers' ? 'is-active' : ''
+              }`}
               onClick={() => {
+                setCustomerStage('menu');
                 setActiveTab('home');
                 setPromoApplied(true);
                 triggerToast(`¡${promoPct}% DCTO activado en tu pedido!`);
@@ -818,17 +850,13 @@ export function CustomerApp() {
             </button>
             <button
               type="button"
-              className="desktop-nav-pill"
-              onClick={() => setTablesModalMode('walkin')}
-            >
-              <CalendarDays size={16} /> Mesas / Reservar ({freeTablesCount} libres)
-            </button>
-            <button
-              type="button"
               className={`desktop-nav-pill ${
-                activeTab === 'favorites' ? 'is-active' : ''
+                customerStage === 'menu' && activeTab === 'favorites'
+                  ? 'is-active'
+                  : ''
               }`}
               onClick={() => {
+                setCustomerStage('menu');
                 setActiveTab('favorites');
                 setQuickFilter('favorites');
                 setShowAllCombos(true);
@@ -882,6 +910,60 @@ export function CustomerApp() {
           </div>
         </header>
 
+        {/* ETAPA 1 (ANTES DEL MENÚ): SHOWROOM ARQUITECTÓNICO EN VIVO DE MESAS */}
+        {customerStage === 'showroom' ? (
+          <>
+            {activeReservation && (
+              <button
+                type="button"
+                className="active-reservation-strip"
+                onClick={() => handleSelectWalkInTable(activeReservation.tableNumber)}
+              >
+                <CalendarDays size={15} />
+                <span>
+                  Tienes reserva activa <strong>#{activeReservation.code}</strong>: Mesa #
+                  {activeReservation.tableNumber} •{' '}
+                  {formatDateHuman(activeReservation.dateISO)} a las{' '}
+                  {activeReservation.timeSlot} hrs ({activeReservation.guests} pers.)
+                </span>
+                <strong>Entrar al Menú de Mesa #{activeReservation.tableNumber} →</strong>
+              </button>
+            )}
+
+            <ShowroomFloorView
+              tenant={activeTenant}
+              liveTables={liveTables}
+              reservations={reservations}
+              currentTableNumber={modality === 'mesa' ? tableNumber : null}
+              savedProfile={savedProfile}
+              onSelectTableForMenu={handleSelectWalkInTable}
+              onSkipToTakeoutOrDelivery={(chosenMode) => {
+                setModality(chosenMode);
+                setCustomerStage('menu');
+                triggerToast(
+                  chosenMode === 'delivery'
+                    ? 'Menú abierto para Delivery a domicilio'
+                    : 'Menú abierto para pedido Para Llevar'
+                );
+              }}
+              onTablesMutated={() => {
+                setTables(loadTenantTables(activeTenant.slug, activeTenant.tableCount));
+                setReservations(loadTenantReservations(activeTenant.slug));
+              }}
+              onReservationCreated={(created) => {
+                setReservations(loadTenantReservations(activeTenant.slug));
+                setLastReservationId(created.id);
+                saveLastReservationId(activeTenant.slug, created.id);
+                triggerToast(
+                  `¡Reserva #${created.code} confirmada para Mesa #${created.tableNumber}!`
+                );
+              }}
+              onNotify={triggerToast}
+            />
+          </>
+        ) : (
+          <>
+        {/* ETAPA 2 (TRAS HACER CLIC EN UNA MESA): MENÚ COMPLETO Y PEDIDO EN VIVO */}
         {/* SELECTOR DE MODALIDAD + BUSCADOR */}
         <div className="search-and-mode-wrap">
           <div className="service-mode-strip">
@@ -928,10 +1010,10 @@ export function CustomerApp() {
               <button
                 type="button"
                 className="live-tables-trigger-pill"
-                onClick={() => setTablesModalMode('walkin')}
+                onClick={handleReturnToShowroom}
               >
                 <span className="live-green-dot" />
-                <span>Mesas en Vivo ({freeTablesCount} libres) / Reservar</span>
+                <span>← Volver al Salón Showroom ({freeTablesCount} libres)</span>
               </button>
             </div>
 
@@ -977,9 +1059,9 @@ export function CustomerApp() {
                 <button
                   type="button"
                   className="seated-action-btn"
-                  onClick={() => setTablesModalMode('walkin')}
+                  onClick={handleReturnToShowroom}
                 >
-                  Cambiar Mesa ({freeTablesCount} libres)
+                  ← Ver Salón Showroom ({freeTablesCount} libres)
                 </button>
                 <button
                   type="button"
@@ -1010,9 +1092,9 @@ export function CustomerApp() {
                 <button
                   type="button"
                   className="seated-action-btn"
-                  onClick={() => setTablesModalMode('walkin')}
+                  onClick={handleReturnToShowroom}
                 >
-                  <QrCode size={13} /> Elegir Mesa sin Fila
+                  <QrCode size={13} /> Abrir Salón Showroom
                 </button>
                 <button
                   type="button"
@@ -1663,6 +1745,8 @@ export function CustomerApp() {
             </div>
           </aside>
         </div>
+          </>
+        )}
       </div>
 
       {/* DOCK INFERIOR SOLO PARA MÓVIL / TABLET (< 1100px) — SIN DUPLICARSE EN PC */}
@@ -1701,26 +1785,20 @@ export function CustomerApp() {
         <nav className="bottom-nav" aria-label="Navegación principal móvil">
           <button
             type="button"
-            className={`nav-tab-btn ${activeTab === 'home' ? 'is-active' : ''}`}
-            onClick={() => {
-              setActiveTab('home');
-              setShowAllCombos(false);
-              setActiveCategory('all');
-              setQuickFilter('all');
-            }}
+            className={`nav-tab-btn ${customerStage === 'showroom' ? 'is-active' : ''}`}
+            onClick={handleReturnToShowroom}
           >
-            <Home
-              size={20}
-              strokeWidth={2}
-              fill={activeTab === 'home' ? 'currentColor' : 'none'}
-            />
-            <span>Inicio</span>
+            <CalendarDays size={20} strokeWidth={1.9} />
+            <span>Salón</span>
           </button>
 
           <button
             type="button"
-            className={`nav-tab-btn ${activeTab === 'menu' ? 'is-active' : ''}`}
+            className={`nav-tab-btn ${
+              customerStage === 'menu' && activeTab === 'menu' ? 'is-active' : ''
+            }`}
             onClick={() => {
+              setCustomerStage('menu');
               setActiveTab('menu');
               setQuickFilter('all');
               setShowAllCombos(true);
@@ -1746,8 +1824,11 @@ export function CustomerApp() {
 
           <button
             type="button"
-            className={`nav-tab-btn ${activeTab === 'offers' ? 'is-active' : ''}`}
+            className={`nav-tab-btn ${
+              customerStage === 'menu' && activeTab === 'offers' ? 'is-active' : ''
+            }`}
             onClick={() => {
+              setCustomerStage('menu');
               setActiveTab('home');
               setPromoApplied(true);
               triggerToast(`¡${promoPct}% DCTO activado!`);
@@ -1759,8 +1840,11 @@ export function CustomerApp() {
 
           <button
             type="button"
-            className={`nav-tab-btn ${activeTab === 'favorites' ? 'is-active' : ''}`}
+            className={`nav-tab-btn ${
+              customerStage === 'menu' && activeTab === 'favorites' ? 'is-active' : ''
+            }`}
             onClick={() => {
+              setCustomerStage('menu');
               setActiveTab('favorites');
               setQuickFilter('favorites');
               setShowAllCombos(true);
@@ -2467,13 +2551,26 @@ export function CustomerApp() {
               type="button"
               className="drawer-nav-item"
               onClick={() => {
+                setDrawerOpen(false);
+                handleReturnToShowroom();
+              }}
+            >
+              <span>Salón Showroom ({freeTablesCount} mesas libres)</span>
+              <QrCode size={15} color="#15803d" />
+            </button>
+
+            <button
+              type="button"
+              className="drawer-nav-item"
+              onClick={() => {
+                setCustomerStage('menu');
                 setActiveTab('home');
                 setShowAllCombos(false);
                 setQuickFilter('all');
                 setDrawerOpen(false);
               }}
             >
-              <span>Inicio • Destacados</span>
+              <span>Menú • Destacados</span>
               <ArrowRight size={15} />
             </button>
 
@@ -2481,6 +2578,7 @@ export function CustomerApp() {
               type="button"
               className="drawer-nav-item"
               onClick={() => {
+                setCustomerStage('menu');
                 setActiveTab('menu');
                 setShowAllCombos(true);
                 setQuickFilter('all');

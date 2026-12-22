@@ -6111,3 +6111,822 @@ a:focus-visible {
   background: #eff6ff;
   color: #1d4ed8;
 }
+
+
+/* ==========================================================================
+   V7: SHOWROOM ARQUITECTÓNICO 2.5D EN VIVO (ANTES DE VER EL MENÚ)
+       PISO DE MADERA, MOSTRADOR COCINA/CAJA, VENTANAL, MESAS Y SILLAS + DRAG & DROP
+   ========================================================================== */
+
+.showroom-experience-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.showroom-top-panel {
+  background: linear-gradient(135deg, #211a17 0%, #32241f 100%);
+  color: #ffffff;
+  border-radius: 24px;
+  padding: clamp(16px, 2.5vw, 22px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  box-shadow: 0 14px 32px rgba(28, 16, 10, 0.18);
+}
+
+.showroom-heading-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 640px;
+}
+
+.showroom-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fbbf24;
+}
+
+.showroom-main-title {
+  font-size: clamp(19px, 2.3vw, 26px);
+  font-weight: 900;
+  line-height: 1.15;
+  color: #ffffff;
+}
+
+.showroom-subcopy {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.78);
+  line-height: 1.4;
+}
+
+.showroom-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.showroom-mode-btn {
+  min-height: 42px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f5ede4;
+  font-size: 12.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition:
+    background-color 140ms var(--ease-out-strong),
+    transform 140ms var(--ease-out-strong);
+}
+
+.showroom-mode-btn.is-active {
+  background: #16a34a;
+  border-color: #22c55e;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(22, 163, 74, 0.35);
+}
+
+.showroom-mode-btn.is-architect.is-active {
+  background: #ea580c;
+  border-color: #fb923c;
+  box-shadow: 0 6px 16px rgba(234, 88, 12, 0.38);
+}
+
+/* Barra de herramientas Modo Diseño Salón (Añadir, Quitar, Mover, Sillas, Forma) */
+.showroom-architect-toolbar,
+.showroom-reserve-bar {
+  background: #ffffff;
+  border-radius: 18px;
+  padding: 12px 16px;
+  border: 1.5px solid rgba(234, 88, 12, 0.28);
+  box-shadow: 0 8px 22px rgba(32, 18, 10, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.showroom-reserve-bar {
+  border-color: rgba(22, 163, 74, 0.32);
+}
+
+.architect-primary-actions,
+.reserve-bar-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.architect-add-table-btn {
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: 11px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 4px 12px rgba(22, 163, 74, 0.25);
+}
+
+.architect-reset-btn {
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  background: #f3ece2;
+  color: #3d3530;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.architect-drag-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #9a3412;
+  background: #fff7ed;
+  padding: 6px 11px;
+  border-radius: 999px;
+}
+
+.architect-inspector-bar {
+  padding-top: 10px;
+  border-top: 1px dashed #e5ddd2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inspector-title-pill {
+  padding: 5px 11px;
+  border-radius: 9px;
+  background: #1f1917;
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.inspector-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #574e48;
+}
+
+.inspector-chip {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #f4ede3;
+  color: #292421;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.inspector-chip.is-selected {
+  background: var(--brand-red);
+  color: #ffffff;
+}
+
+.inspector-chip.is-warn {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.inspector-select,
+.inspector-date-input {
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 30, 18, 0.18);
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1b1715;
+}
+
+.inspector-delete-btn {
+  margin-left: auto;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 9px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Tira de contadores y opción Delivery / Para llevar */
+.showroom-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.showroom-offpremise-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #5c524b;
+}
+
+.offpremise-btn {
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(52, 30, 18, 0.15);
+  color: #1b1715;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-shadow: var(--shadow-soft);
+}
+
+.offpremise-btn.is-delivery {
+  background: var(--brand-soft, #fdecec);
+  border-color: var(--brand-red);
+  color: var(--brand-red);
+}
+
+/* ==========================================================================
+   ESCENARIO ARQUITECTÓNICO 2.5D DEL SALÓN (PISO DE MADERA REALISTA)
+   ========================================================================== */
+.showroom-scroll-viewport {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 26px;
+  box-shadow:
+    0 20px 44px rgba(32, 16, 8, 0.18),
+    0 0 0 6px #2a201b;
+  background: #2a201b;
+}
+
+.showroom-floor-stage {
+  position: relative;
+  width: 100%;
+  min-width: 740px;
+  height: clamp(540px, 66vh, 690px);
+  overflow: hidden;
+  border-radius: 22px;
+  /* Iluminación cálida cenital de restaurante + tablones realistas de roble */
+  background-color: #d8b589;
+  background-image:
+    radial-gradient(circle at 28% 36%, rgba(255, 246, 224, 0.42) 0%, transparent 38%),
+    radial-gradient(circle at 72% 36%, rgba(255, 246, 224, 0.38) 0%, transparent 38%),
+    radial-gradient(circle at 50% 74%, rgba(255, 242, 214, 0.34) 0%, transparent 44%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(96, 56, 24, 0.08) 0px,
+      rgba(96, 56, 24, 0.08) 1px,
+      transparent 1px,
+      transparent 54px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(120, 72, 32, 0.05) 0px,
+      rgba(120, 72, 32, 0.05) 2px,
+      rgba(255, 238, 210, 0.08) 2px,
+      rgba(255, 238, 210, 0.08) 130px
+    );
+  box-shadow: inset 0 0 55px rgba(42, 22, 10, 0.36);
+  user-select: none;
+}
+
+/* Rejilla arquitectónica visible en Modo Diseño al mover mesas */
+.showroom-floor-stage.is-edit-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.24) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.24) 1px, transparent 1px),
+    repeating-linear-gradient(
+      90deg,
+      rgba(96, 56, 24, 0.09) 0px,
+      rgba(96, 56, 24, 0.09) 1px,
+      transparent 1px,
+      transparent 54px
+    );
+  background-size: 36px 36px, 36px 36px, auto;
+}
+
+/* Mostrador Superior: Caja POS y Barra de Despacho Cocina */
+.arch-kitchen-counter {
+  position: absolute;
+  top: 0;
+  left: 6%;
+  right: 6%;
+  height: 76px;
+  background: linear-gradient(180deg, #1d1715 0%, #2f241f 74%, #6e472b 74%, #4f311b 100%);
+  border-radius: 0 0 22px 22px;
+  box-shadow: 0 12px 24px rgba(24, 12, 5, 0.35);
+  display: grid;
+  grid-template-columns: 0.9fr 1.4fr;
+  gap: 14px;
+  padding: 10px 22px 18px;
+  color: #f8efe6;
+  z-index: 2;
+}
+
+.arch-counter-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 4px 12px;
+}
+
+.arch-counter-zone strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  color: #fde68a;
+}
+
+.arch-counter-zone small {
+  display: block;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.arch-lamp-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fbbf24;
+  box-shadow: 0 0 16px 5px rgba(251, 191, 36, 0.65);
+  flex-shrink: 0;
+}
+
+/* Muro Izquierdo y Ventanal Panorámico Derecho con Jardineras */
+.arch-left-wall {
+  position: absolute;
+  left: 0;
+  top: 90px;
+  bottom: 70px;
+  width: 24px;
+  background: linear-gradient(90deg, #3c261a 0%, #5a3a28 100%);
+  border-radius: 0 12px 12px 0;
+  box-shadow: 4px 0 14px rgba(30, 15, 6, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.arch-left-wall span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: rgba(255, 238, 215, 0.55);
+}
+
+.arch-right-window {
+  position: absolute;
+  right: 0;
+  top: 86px;
+  bottom: 66px;
+  width: 30px;
+  background: linear-gradient(
+    270deg,
+    rgba(186, 230, 253, 0.65) 0%,
+    rgba(224, 242, 254, 0.25) 100%
+  );
+  border-left: 3px solid rgba(255, 255, 255, 0.72);
+  box-shadow: -14px 0 28px rgba(186, 230, 253, 0.28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-around;
+  padding: 16px 0;
+}
+
+.arch-window-caption {
+  writing-mode: vertical-rl;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: #1e3a5f;
+}
+
+.arch-planter {
+  width: 18px;
+  height: 46px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 40% 35%, #4ade80 0%, #15803d 70%, #14532d 100%);
+  border: 2px solid #5c3a21;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.24);
+}
+
+/* Marcas de agua de zonas sobre el piso */
+.arch-zone-watermark {
+  position: absolute;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  color: rgba(74, 44, 20, 0.18);
+  pointer-events: none;
+}
+
+.arch-zone-watermark.is-main {
+  left: 16%;
+  top: 43%;
+}
+
+.arch-zone-watermark.is-terrace {
+  right: 11%;
+  top: 43%;
+}
+
+.arch-zone-watermark.is-family {
+  left: 38%;
+  bottom: 11%;
+}
+
+/* Puerta Doble de Entrada Principal + Alfombra */
+.arch-entrance-gate {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  z-index: 2;
+}
+
+.arch-door-wing {
+  width: 34px;
+  height: 34px;
+  border-top: 2px dashed rgba(45, 25, 12, 0.45);
+}
+
+.arch-door-wing.is-left {
+  border-right: 3px solid #2b1d16;
+  border-top-right-radius: 34px;
+}
+
+.arch-door-wing.is-right {
+  border-left: 3px solid #2b1d16;
+  border-top-left-radius: 34px;
+}
+
+.arch-welcome-mat {
+  background: #231b18;
+  border: 2px solid #855836;
+  border-bottom: none;
+  border-radius: 12px 12px 0 0;
+  padding: 6px 18px 7px;
+  text-align: center;
+  color: #f7efe6;
+  box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.22);
+}
+
+.arch-welcome-mat span {
+  display: block;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #fbbf24;
+}
+
+.arch-welcome-mat small {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* ==========================================================================
+   MOBILIARIO 2.5D REALISTA: MESAS DE MADERA + SILLAS INDIVIDUALES + HALO VIVO
+   ========================================================================== */
+.showroom-table-unit {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  padding: 0;
+  z-index: 4;
+  cursor: pointer;
+  transition:
+    transform 160ms var(--ease-out-strong),
+    filter 160ms var(--ease-out-strong);
+}
+
+/* Dimensiones según forma y rotación */
+.showroom-table-unit.shape-round {
+  width: 88px;
+  height: 88px;
+}
+
+.showroom-table-unit.shape-square {
+  width: 90px;
+  height: 90px;
+}
+
+.showroom-table-unit.shape-rect {
+  width: 136px;
+  height: 84px;
+}
+
+.showroom-table-unit.shape-rect.rot-90 {
+  width: 84px;
+  height: 136px;
+}
+
+.showroom-floor-stage.is-edit-grid .showroom-table-unit {
+  cursor: grab;
+  touch-action: none;
+}
+
+.showroom-table-unit.is-dragging {
+  cursor: grabbing !important;
+  z-index: 12;
+  transform: translate(-50%, -50%) scale(1.07);
+  transition: none;
+}
+
+.showroom-table-unit:not(.is-dragging):hover {
+  transform: translate(-50%, -50%) scale(1.05);
+  z-index: 9;
+}
+
+/* Sillas individuales alrededor de la mesa */
+.showroom-chair {
+  position: absolute;
+  width: 24px;
+  height: 18px;
+  border-radius: 7px 7px 4px 4px;
+  background: linear-gradient(180deg, #4b2e1b 0%, #4b2e1b 32%, #efe4d4 32%, #dfd0ba 100%);
+  border: 1.5px solid #3a2213;
+  box-shadow: 0 3px 6px rgba(24, 12, 4, 0.3);
+  z-index: 1;
+}
+
+.showroom-chair.side-top {
+  transform: translateX(-50%);
+}
+
+.showroom-chair.side-bottom {
+  transform: translateX(-50%) rotate(180deg);
+}
+
+.showroom-chair.side-left {
+  transform: translateY(-50%) rotate(-90deg);
+}
+
+.showroom-chair.side-right {
+  transform: translateY(-50%) rotate(90deg);
+}
+
+/* Tablero de madera realista de la mesa */
+.showroom-tabletop {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.16) 0%, transparent 58%),
+    linear-gradient(145deg, #7c4d2b 0%, #5c361c 58%, #472813 100%);
+  border: 2.5px solid #3a200e;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 232, 205, 0.28),
+    0 12px 22px rgba(28, 14, 5, 0.34);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px;
+}
+
+.showroom-table-unit.shape-round .showroom-tabletop {
+  border-radius: 50%;
+}
+
+.showroom-table-unit.shape-square .showroom-tabletop,
+.showroom-table-unit.shape-rect .showroom-tabletop {
+  border-radius: 18px;
+}
+
+/* Halos de estado en vivo sobre cada mesa */
+.showroom-table-unit.state-libre .showroom-tabletop {
+  box-shadow:
+    0 0 0 3px rgba(34, 197, 94, 0.72),
+    0 12px 22px rgba(28, 14, 5, 0.32);
+}
+
+.showroom-table-unit.state-reservada .showroom-tabletop {
+  box-shadow:
+    0 0 0 3px rgba(245, 158, 11, 0.85),
+    0 12px 22px rgba(28, 14, 5, 0.32);
+}
+
+.showroom-table-unit.state-ocupada .showroom-tabletop {
+  box-shadow:
+    0 0 0 3px rgba(239, 68, 68, 0.85),
+    0 12px 22px rgba(28, 14, 5, 0.32);
+}
+
+.showroom-table-unit.state-deshabilitada {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
+.showroom-table-unit.is-selected .showroom-tabletop {
+  box-shadow:
+    0 0 0 4px #ffffff,
+    0 0 0 7px var(--brand-red),
+    0 16px 28px rgba(28, 14, 5, 0.42);
+}
+
+/* Detalles sobre la mesa: Porta-QR y platos en miniatura cuando está ocupada */
+.tabletop-qr-stand {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  background: #fffdf9;
+  color: #1b1715;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+}
+
+.tabletop-plates {
+  position: absolute;
+  inset: 7px 10px auto;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.tabletop-plates i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fef3c7 35%, #ffffff 40%, #e5e7eb 100%);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.tabletop-number {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  line-height: 1.05;
+}
+
+.tabletop-status-tag {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 9.2px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.tabletop-status-tag.state-libre {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.tabletop-status-tag.state-reservada {
+  background: #fef3c7;
+  color: #78350f;
+}
+
+.tabletop-status-tag.state-ocupada {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.tabletop-status-tag.state-deshabilitada {
+  background: #e7e5e4;
+  color: #44403c;
+}
+
+.table-hover-cta {
+  position: absolute;
+  bottom: -24px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+  transition: opacity 140ms var(--ease-out-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .showroom-table-unit:hover .table-hover-cta {
+    opacity: 1;
+  }
+}
+
+/* Diálogo inferior cuando se toca mesa ocupada o se confirma reserva en el Showroom */
+.showroom-occupied-dialog,
+.showroom-reserve-drawer {
+  background: #ffffff;
+  border-radius: 18px;
+  padding: 14px 18px;
+  border: 1.5px solid rgba(52, 30, 18, 0.12);
+  box-shadow: 0 10px 26px rgba(32, 18, 10, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.showroom-occupied-dialog strong {
+  display: block;
+  font-size: 13.5px;
+  color: #191614;
+}
+
+.showroom-occupied-dialog p {
+  font-size: 12px;
+  color: #5c524b;
+}
+
+.showroom-occupied-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.showroom-reserve-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.reserve-selected-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #15803d;
+}
+
+.reserve-selected-summary strong {
+  display: block;
+  font-size: 14px;
+  color: #191614;
+}
+
+.reserve-selected-summary small {
+  font-size: 12px;
+  color: #5c524b;
+}
+
+.reserve-inputs-inline {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  align-items: center;
+}

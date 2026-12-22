@@ -92,6 +92,7 @@ const BUSINESS_SESSION_KEY = 'krokante_saas_business_session_v3';
 const CHANNEL_NAME = 'krokante_saas_multitenant_v2';
 
 export type TableZone = 'Salón Principal' | 'Ventana / Terraza' | 'Zona Familiar';
+export type TableShape = 'round' | 'square' | 'rect';
 export type ManualTableState = 'auto' | 'ocupada';
 export type LiveTableState = 'libre' | 'ocupada' | 'reservada' | 'deshabilitada';
 export type ReservationStatus = 'confirmada' | 'en_mesa' | 'completada' | 'cancelada';
@@ -103,6 +104,10 @@ export interface RestaurantTable {
   zone: TableZone;
   enabled: boolean;
   manualState: ManualTableState;
+  xPct: number;
+  yPct: number;
+  shape: TableShape;
+  rotation: 0 | 90;
 }
 
 export interface TableReservation {
@@ -1142,25 +1147,65 @@ export function formatDateHuman(dateISO: string): string {
   });
 }
 
-function defaultTableMeta(num: number): Pick<RestaurantTable, 'capacity' | 'zone'> {
-  if (num <= 4) {
-    return { capacity: num % 2 === 1 ? 2 : 4, zone: 'Salón Principal' };
+const SHOWROOM_PRESET_SPOTS: Array<{
+  num: number;
+  xPct: number;
+  yPct: number;
+  shape: TableShape;
+  capacity: number;
+  zone: TableZone;
+}> = [
+  { num: 1, xPct: 17, yPct: 31, shape: 'round', capacity: 2, zone: 'Salón Principal' },
+  { num: 2, xPct: 38, yPct: 31, shape: 'square', capacity: 4, zone: 'Salón Principal' },
+  { num: 5, xPct: 61, yPct: 31, shape: 'square', capacity: 4, zone: 'Ventana / Terraza' },
+  { num: 6, xPct: 83, yPct: 31, shape: 'round', capacity: 4, zone: 'Ventana / Terraza' },
+  { num: 3, xPct: 17, yPct: 55, shape: 'round', capacity: 2, zone: 'Salón Principal' },
+  { num: 4, xPct: 38, yPct: 55, shape: 'square', capacity: 4, zone: 'Salón Principal' },
+  { num: 7, xPct: 61, yPct: 55, shape: 'square', capacity: 4, zone: 'Ventana / Terraza' },
+  { num: 8, xPct: 83, yPct: 55, shape: 'round', capacity: 4, zone: 'Ventana / Terraza' },
+  { num: 9, xPct: 20, yPct: 79, shape: 'rect', capacity: 6, zone: 'Zona Familiar' },
+  { num: 10, xPct: 45, yPct: 79, shape: 'rect', capacity: 8, zone: 'Zona Familiar' },
+  { num: 11, xPct: 68, yPct: 79, shape: 'rect', capacity: 6, zone: 'Zona Familiar' },
+  { num: 12, xPct: 85, yPct: 79, shape: 'square', capacity: 4, zone: 'Ventana / Terraza' },
+];
+
+function defaultTableBlueprint(num: number): Omit<RestaurantTable, 'enabled' | 'manualState'> {
+  const preset = SHOWROOM_PRESET_SPOTS.find((p) => p.num === num);
+  if (preset) {
+    return {
+      number: num,
+      label: `Mesa #${num}`,
+      capacity: preset.capacity,
+      zone: preset.zone,
+      xPct: preset.xPct,
+      yPct: preset.yPct,
+      shape: preset.shape,
+      rotation: 0,
+    };
   }
-  if (num <= 8) {
-    return { capacity: 4, zone: 'Ventana / Terraza' };
-  }
-  return { capacity: num % 2 === 0 ? 8 : 6, zone: 'Zona Familiar' };
+  const col = (num - 1) % 4;
+  const row = Math.floor((num - 1) / 4) % 3;
+  const capacity = num % 3 === 0 ? 6 : 4;
+  const shape: TableShape = capacity >= 6 ? 'rect' : num % 2 === 0 ? 'square' : 'round';
+  const zone: TableZone =
+    col >= 2 ? 'Ventana / Terraza' : row === 2 ? 'Zona Familiar' : 'Salón Principal';
+  return {
+    number: num,
+    label: `Mesa #${num}`,
+    capacity,
+    zone,
+    xPct: Math.min(86, 18 + col * 22),
+    yPct: Math.min(83, 32 + row * 23),
+    shape,
+    rotation: 0,
+  };
 }
 
 function buildSeedTables(tableCount: number): RestaurantTable[] {
   return Array.from({ length: Math.max(1, tableCount) }, (_, idx) => {
-    const number = idx + 1;
-    const meta = defaultTableMeta(number);
+    const bp = defaultTableBlueprint(idx + 1);
     return {
-      number,
-      label: `Mesa #${number}`,
-      capacity: meta.capacity,
-      zone: meta.zone,
+      ...bp,
       enabled: true,
       manualState: 'auto',
     };
@@ -1177,37 +1222,31 @@ export function loadTenantTables(slug: string, tableCount = 12): RestaurantTable
       localStorage.setItem(key, JSON.stringify(seeded));
       return seeded;
     }
-    const parsed = JSON.parse(raw) as RestaurantTable[];
+    const parsed = JSON.parse(raw) as Partial<RestaurantTable>[];
     if (!Array.isArray(parsed) || parsed.length === 0) {
       return buildSeedTables(targetCount);
     }
-    // Ajustar dinámicamente si el dueño cambió N° de mesas en Configuración
-    const byNum = new Map(parsed.map((t) => [t.number, t]));
-    const normalized: RestaurantTable[] = Array.from(
-      { length: targetCount },
-      (_, idx) => {
-        const num = idx + 1;
-        const existing = byNum.get(num);
-        if (existing) {
-          return {
-            ...existing,
-            label: existing.label || `Mesa #${num}`,
-            manualState: existing.manualState || 'auto',
-            enabled: existing.enabled !== false,
-          };
-        }
-        const meta = defaultTableMeta(num);
+    // Respetar mesas añadidas/quitadas/movidas en el Showroom y completar coordenadas faltantes
+    return parsed
+      .filter((t): t is Partial<RestaurantTable> & { number: number } =>
+        typeof t?.number === 'number'
+      )
+      .map((t): RestaurantTable => {
+        const bp = defaultTableBlueprint(t.number);
         return {
-          number: num,
-          label: `Mesa #${num}`,
-          capacity: meta.capacity,
-          zone: meta.zone,
-          enabled: true,
-          manualState: 'auto',
+          number: t.number,
+          label: t.label || bp.label,
+          capacity: typeof t.capacity === 'number' ? t.capacity : bp.capacity,
+          zone: t.zone || bp.zone,
+          enabled: t.enabled !== false,
+          manualState: t.manualState || 'auto',
+          xPct: typeof t.xPct === 'number' ? t.xPct : bp.xPct,
+          yPct: typeof t.yPct === 'number' ? t.yPct : bp.yPct,
+          shape: t.shape || bp.shape,
+          rotation: t.rotation === 90 ? 90 : 0,
         };
-      }
-    );
-    return normalized;
+      })
+      .sort((a, b) => a.number - b.number);
   } catch {
     return buildSeedTables(targetCount);
   }
@@ -1238,13 +1277,106 @@ export function toggleTenantTableEnabled(
 export function updateTenantTableConfig(
   slug: string,
   tableNumber: number,
-  patch: Partial<Pick<RestaurantTable, 'capacity' | 'zone' | 'enabled' | 'manualState'>>,
+  patch: Partial<
+    Pick<
+      RestaurantTable,
+      'capacity' | 'zone' | 'enabled' | 'manualState' | 'xPct' | 'yPct' | 'shape' | 'rotation'
+    >
+  >,
   tableCount = 12
 ): RestaurantTable[] {
   const current = loadTenantTables(slug, tableCount);
   const next = current.map((t) => (t.number === tableNumber ? { ...t, ...patch } : t));
   saveTenantTables(slug, next);
   return next;
+}
+
+export function moveTenantShowroomTable(
+  slug: string,
+  tableNumber: number,
+  xPct: number,
+  yPct: number
+): RestaurantTable[] {
+  const clampedX = Math.round(Math.min(89, Math.max(11, xPct)) * 10) / 10;
+  const clampedY = Math.round(Math.min(84, Math.max(24, yPct)) * 10) / 10;
+  return updateTenantTableConfig(slug, tableNumber, {
+    xPct: clampedX,
+    yPct: clampedY,
+  });
+}
+
+export function addTenantShowroomTable(
+  slug: string,
+  opts?: { shape?: TableShape; capacity?: number; zone?: TableZone }
+): { tables: RestaurantTable[]; created: RestaurantTable } {
+  const current = loadTenantTables(slug);
+  const usedNums = new Set(current.map((t) => t.number));
+  let nextNum = 1;
+  while (usedNums.has(nextNum)) nextNum++;
+
+  // Buscar un punto libre en el salón para que la nueva mesa sea inmediatamente visible
+  const candidateSpots = [
+    { x: 50, y: 43 },
+    { x: 28, y: 43 },
+    { x: 72, y: 43 },
+    { x: 50, y: 66 },
+    { x: 28, y: 66 },
+    { x: 72, y: 66 },
+    { x: 52, y: 31 },
+    { x: 52, y: 55 },
+  ];
+  let bestSpot = { x: 50, y: 45 };
+  let bestMinDist = -1;
+  for (const spot of candidateSpots) {
+    const minDist = current.reduce((min, t) => {
+      const d = Math.hypot(t.xPct - spot.x, t.yPct - spot.y);
+      return Math.min(min, d);
+    }, 999);
+    if (minDist > bestMinDist) {
+      bestMinDist = minDist;
+      bestSpot = spot;
+    }
+  }
+
+  const cap = opts?.capacity ?? 4;
+  const shape: TableShape =
+    opts?.shape ?? (cap >= 6 ? 'rect' : cap <= 2 ? 'round' : 'square');
+  const created: RestaurantTable = {
+    number: nextNum,
+    label: `Mesa #${nextNum}`,
+    capacity: cap,
+    zone: opts?.zone ?? 'Salón Principal',
+    enabled: true,
+    manualState: 'auto',
+    xPct: bestSpot.x,
+    yPct: bestSpot.y,
+    shape,
+    rotation: 0,
+  };
+
+  const next = [...current, created].sort((a, b) => a.number - b.number);
+  saveTenantTables(slug, next);
+  return { tables: next, created };
+}
+
+export function removeTenantShowroomTable(
+  slug: string,
+  tableNumber: number
+): RestaurantTable[] {
+  const current = loadTenantTables(slug);
+  if (current.length <= 1) return current;
+  const next = current.filter((t) => t.number !== tableNumber);
+  saveTenantTables(slug, next);
+  return next;
+}
+
+export function resetTenantShowroomLayout(
+  slug: string,
+  tableCount = 12
+): RestaurantTable[] {
+  const seeded = buildSeedTables(tableCount);
+  saveTenantTables(slug, seeded);
+  return seeded;
 }
 
 function buildSeedReservations(slug: string): TableReservation[] {
