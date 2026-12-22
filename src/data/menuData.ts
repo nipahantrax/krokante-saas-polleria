@@ -34,6 +34,7 @@ export interface ProductItem {
   secondaryCategories?: CategoryId[];
   image: string;
   spicy?: boolean;
+  hasChickenCuts?: boolean;
   allowCustomization?: boolean;
   available?: boolean;
   hidden?: boolean;
@@ -254,6 +255,7 @@ export const SEED_PRODUCTS: ProductItem[] = [
     secondaryCategories: ['sides', 'drinks'],
     image: '/images/combo-bucket.jpg',
     spicy: false,
+    hasChickenCuts: true,
     allowCustomization: true,
     available: true,
     hidden: false,
@@ -270,6 +272,7 @@ export const SEED_PRODUCTS: ProductItem[] = [
     secondaryCategories: ['sides', 'drinks'],
     image: '/images/combo-burger.jpg',
     spicy: true,
+    hasChickenCuts: false,
     allowCustomization: true,
     available: true,
     hidden: false,
@@ -286,6 +289,7 @@ export const SEED_PRODUCTS: ProductItem[] = [
     secondaryCategories: ['snacks', 'sides'],
     image: '/images/combo-crispy.jpg',
     spicy: true,
+    hasChickenCuts: true,
     allowCustomization: true,
     available: true,
     hidden: false,
@@ -301,6 +305,7 @@ export const SEED_PRODUCTS: ProductItem[] = [
     category: 'buckets',
     image: '/images/combo-crispy.jpg',
     spicy: false,
+    hasChickenCuts: true,
     allowCustomization: true,
     available: true,
     hidden: false,
@@ -316,6 +321,7 @@ export const SEED_PRODUCTS: ProductItem[] = [
     category: 'snacks',
     image: '/images/cat-snacks.jpg',
     spicy: true,
+    hasChickenCuts: false,
     allowCustomization: true,
     available: true,
     hidden: false,

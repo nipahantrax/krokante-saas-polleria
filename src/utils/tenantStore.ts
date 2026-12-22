@@ -12,9 +12,9 @@ import {
 export type OrderModality = 'mesa' | 'llevar' | 'delivery';
 export type PaymentMethod = 'qr' | 'efectivo' | 'tarjeta';
 export type PaymentStatus = 'pendiente' | 'verificado';
-export type OrderSource = 'online' | 'caja';
+export type OrderSource = 'online' | 'mesero' | 'caja';
 export type OrderStatus = 'nuevo' | 'preparando' | 'listo' | 'entregado' | 'cancelado';
-export type AppRouteView = 'customer' | 'caja' | 'cocina' | 'panel';
+export type AppRouteView = 'customer' | 'mesero' | 'caja' | 'cocina' | 'panel';
 
 export interface SavedCustomerProfile {
   name: string;
@@ -71,6 +71,7 @@ export interface OrderRecord {
   discountBs: number;
   totalBs: number;
   checkedLineIds?: string[];
+  tableClosed?: boolean;
   status: OrderStatus;
 }
 
@@ -85,6 +86,7 @@ const CATALOG_KEY_PREFIX = 'krokante_saas_catalog_v2_';
 const ORDERS_KEY_PREFIX = 'krokante_saas_orders_v2_';
 const TABLES_KEY_PREFIX = 'krokante_saas_tables_v1_';
 const RESERVATIONS_KEY_PREFIX = 'krokante_saas_reservations_v1_';
+const TABLE_CALLS_KEY_PREFIX = 'krokante_saas_table_calls_v1_';
 const LAST_ORDER_KEY_PREFIX = 'krokante_saas_last_order_v2_';
 const LAST_RESERVATION_KEY_PREFIX = 'krokante_saas_last_res_v1_';
 const CUSTOMER_PROFILE_KEY = 'krokante_saas_customer_profile_v1';
@@ -96,6 +98,16 @@ export type TableShape = 'round' | 'square' | 'rect';
 export type ManualTableState = 'auto' | 'ocupada';
 export type LiveTableState = 'libre' | 'ocupada' | 'reservada' | 'deshabilitada';
 export type ReservationStatus = 'confirmada' | 'en_mesa' | 'completada' | 'cancelada';
+export type TableCallReason = 'mesero' | 'llajua_servilletas' | 'cuenta';
+
+export interface TableServiceCall {
+  id: string;
+  tableNumber: number;
+  reason: TableCallReason;
+  label: string;
+  createdAt: number;
+  resolved: boolean;
+}
 
 export interface RestaurantTable {
   number: number;
@@ -284,7 +296,8 @@ export function subscribeRealtime(
       ev.key?.startsWith(CATALOG_KEY_PREFIX) ||
       ev.key?.startsWith(ORDERS_KEY_PREFIX) ||
       ev.key?.startsWith(TABLES_KEY_PREFIX) ||
-      ev.key?.startsWith(RESERVATIONS_KEY_PREFIX)
+      ev.key?.startsWith(RESERVATIONS_KEY_PREFIX) ||
+      ev.key?.startsWith(TABLE_CALLS_KEY_PREFIX)
     ) {
       onSync('storage_sync');
     }
@@ -744,7 +757,13 @@ export function buildWhatsAppOrderMessage(
     lines.push(`Ubicación GPS / Mapa: ${effectiveMapUrl}`);
   }
   lines.push(
-    `Origen: *${order.orderSource === 'caja' ? 'Mostrador / Caja POS' : 'Pedido Online Web / QR'}*`
+    `Origen: *${
+      order.orderSource === 'caja'
+        ? 'Mostrador / Caja POS'
+        : order.orderSource === 'mesero'
+        ? 'Salón / Comandero Mesero'
+        : 'Pedido Online Web / QR'
+    }*`
   );
   lines.push(`Pago: *${getPaymentLabel(order.paymentMethod)}*`);
   if (order.orderSource !== 'caja') {
@@ -902,7 +921,13 @@ export function printThermalTicket(order: OrderRecord, tenant: TenantConfig): vo
       ${order.customerPhone ? `<div><strong>Cel:</strong> ${escapeHtml(order.customerPhone)}</div>` : ''}
       ${order.deliveryAddress ? `<div><strong>Dir:</strong> ${escapeHtml(order.deliveryAddress)}</div>` : ''}
       ${mapUrl ? `<div style="word-break:break-all;"><strong>Mapa:</strong> ${escapeHtml(mapUrl)}</div>` : ''}
-      <div><strong>Origen:</strong> ${order.orderSource === 'caja' ? 'CAJA POS' : 'PEDIDO ONLINE'}</div>
+      <div><strong>Origen:</strong> ${
+        order.orderSource === 'caja'
+          ? 'CAJA POS'
+          : order.orderSource === 'mesero'
+          ? 'MESERO SALÓN'
+          : 'PEDIDO WEB / QR'
+      }</div>
       <div><strong>Pago:</strong> ${escapeHtml(getPaymentLabel(order.paymentMethod))} (${order.paymentStatus === 'verificado' || order.orderSource === 'caja' ? 'PAGADO ✓' : 'PENDIENTE CAJA'})</div>
       ${order.cashReceivedBs ? `<div><strong>Recibido:</strong> ${formatBs(order.cashReceivedBs)} | <strong>Cambio:</strong> ${formatBs(order.cashChangeBs ?? 0)}</div>` : ''}
     </div>
@@ -1087,6 +1112,9 @@ const BUSINESS_PATHS = new Set([
   'caja',
   'cajas',
   'pos',
+  'mesero',
+  'meseros',
+  'salon',
 ]);
 
 export function getRouteView(): AppRouteView {
@@ -1095,6 +1123,9 @@ export function getRouteView(): AppRouteView {
   const params = new URLSearchParams(window.location.search);
   const vista = (params.get('vista') || params.get('estacion') || '').toLowerCase();
 
+  if (seg === 'mesero' || seg === 'meseros' || seg === 'salon' || vista === 'mesero') {
+    return 'mesero';
+  }
   if (seg === 'caja' || seg === 'cajas' || seg === 'pos' || vista === 'caja') {
     return 'caja';
   }
@@ -1488,11 +1519,136 @@ export function findConflictingReservation(
   );
 }
 
+// ---------- LLAMADOS DE MESA AL MESERO Y CIERRE DE CUENTA EN SALÓN ----------
+export function loadTenantTableCalls(slug: string): TableServiceCall[] {
+  try {
+    const raw = localStorage.getItem(`${TABLE_CALLS_KEY_PREFIX}${slug}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as TableServiceCall[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveTenantTableCalls(
+  slug: string,
+  calls: TableServiceCall[],
+  eventType = 'table_calls_updated'
+): void {
+  try {
+    localStorage.setItem(`${TABLE_CALLS_KEY_PREFIX}${slug}`, JSON.stringify(calls));
+    broadcast(eventType, slug);
+  } catch {
+    // noop
+  }
+}
+
+export function createTableServiceCall(
+  slug: string,
+  tableNumber: number,
+  reason: TableCallReason
+): TableServiceCall {
+  const label =
+    reason === 'cuenta'
+      ? 'Solicita la Cuenta en Mesa'
+      : reason === 'llajua_servilletas'
+      ? 'Solicita Llajua / Salsas / Servilletas'
+      : 'Llama al Mesero en Mesa';
+  const current = loadTenantTableCalls(slug);
+  // Evitar duplicar el mismo llamado activo en la misma mesa
+  const existing = current.find(
+    (c) => !c.resolved && c.tableNumber === tableNumber && c.reason === reason
+  );
+  if (existing) {
+    broadcast('new_table_call', slug);
+    return existing;
+  }
+  const created: TableServiceCall = {
+    id: `call-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    tableNumber,
+    reason,
+    label,
+    createdAt: Date.now(),
+    resolved: false,
+  };
+  saveTenantTableCalls(slug, [created, ...current], 'new_table_call');
+  return created;
+}
+
+export function resolveTableServiceCall(
+  slug: string,
+  callId: string
+): TableServiceCall[] {
+  const current = loadTenantTableCalls(slug);
+  const next = current.map((c) => (c.id === callId ? { ...c, resolved: true } : c));
+  saveTenantTableCalls(slug, next, 'table_call_resolved');
+  return next;
+}
+
+// Cobrar cuenta acumulada de una mesa y liberarla en vivo en el Showroom
+export function settleAndReleaseTable(
+  slug: string,
+  tableNumber: number,
+  paymentMethod?: PaymentMethod
+): void {
+  const now = Date.now();
+  const orders = loadTenantOrders(slug);
+  const nextOrders = orders.map((ord) => {
+    if (
+      ord.modality === 'mesa' &&
+      ord.tableNumber === tableNumber &&
+      ord.status !== 'cancelado' &&
+      !ord.tableClosed
+    ) {
+      return {
+        ...ord,
+        paymentMethod: paymentMethod ?? ord.paymentMethod,
+        paymentStatus: 'verificado' as PaymentStatus,
+        status: 'entregado' as OrderStatus,
+        tableClosed: true,
+        updatedAt: now,
+      };
+    }
+    return ord;
+  });
+  saveTenantOrders(slug, nextOrders, 'table_settled');
+
+  // Cerrar reservas sentadas en esa mesa
+  const reservations = loadTenantReservations(slug);
+  const today = getLocalTodayISO(0);
+  const nextRes = reservations.map((r) =>
+    r.tableNumber === tableNumber && r.dateISO === today && r.status === 'en_mesa'
+      ? { ...r, status: 'completada' as ReservationStatus }
+      : r
+  );
+  saveTenantReservations(slug, nextRes);
+
+  // Resolver llamados activos de esa mesa
+  const calls = loadTenantTableCalls(slug);
+  if (calls.some((c) => !c.resolved && c.tableNumber === tableNumber)) {
+    saveTenantTableCalls(
+      slug,
+      calls.map((c) =>
+        c.tableNumber === tableNumber ? { ...c, resolved: true } : c
+      )
+    );
+  }
+
+  // Quitar ocupación manual
+  updateTenantTableConfig(slug, tableNumber, { manualState: 'auto' });
+}
+
 // Calcula el estado EN VIVO actual de cada mesa del restaurante
 export interface ComputedTableLiveInfo {
   table: RestaurantTable;
   liveState: LiveTableState;
   activeOrder: OrderRecord | null;
+  openTableOrders: OrderRecord[];
+  readyToServeOrders: OrderRecord[];
+  tableBillTotalBs: number;
+  unpaidTotalBs: number;
+  pendingCalls: TableServiceCall[];
   activeSeatedReservation: TableReservation | null;
   nextTodayReservation: TableReservation | null;
 }
@@ -1500,18 +1656,35 @@ export interface ComputedTableLiveInfo {
 export function computeLiveTablesOverview(
   tables: RestaurantTable[],
   orders: OrderRecord[],
-  reservations: TableReservation[]
+  reservations: TableReservation[],
+  tableCalls: TableServiceCall[] = []
 ): ComputedTableLiveInfo[] {
   const today = getLocalTodayISO(0);
 
   return tables.map((table) => {
-    const activeOrder =
-      orders.find(
-        (o) =>
-          o.modality === 'mesa' &&
-          o.tableNumber === table.number &&
-          (o.status === 'nuevo' || o.status === 'preparando' || o.status === 'listo')
-      ) ?? null;
+    // Una orden mantiene la mesa abierta mientras está en cocina/lista, O si ya fue servida pero aún no se cerró/cobró la mesa
+    const openTableOrders = orders.filter(
+      (o) =>
+        o.modality === 'mesa' &&
+        o.tableNumber === table.number &&
+        o.status !== 'cancelado' &&
+        !o.tableClosed &&
+        (o.status === 'nuevo' ||
+          o.status === 'preparando' ||
+          o.status === 'listo' ||
+          (o.status === 'entregado' && o.paymentStatus !== 'verificado'))
+    );
+
+    const activeOrder = openTableOrders[0] ?? null;
+    const readyToServeOrders = openTableOrders.filter((o) => o.status === 'listo');
+    const tableBillTotalBs = openTableOrders.reduce((s, o) => s + o.totalBs, 0);
+    const unpaidTotalBs = openTableOrders
+      .filter((o) => o.paymentStatus !== 'verificado')
+      .reduce((s, o) => s + o.totalBs, 0);
+
+    const pendingCalls = tableCalls.filter(
+      (c) => !c.resolved && c.tableNumber === table.number
+    );
 
     const activeSeatedReservation =
       reservations.find(
@@ -1535,7 +1708,7 @@ export function computeLiveTablesOverview(
     if (!table.enabled) {
       liveState = 'deshabilitada';
     } else if (
-      activeOrder ||
+      openTableOrders.length > 0 ||
       activeSeatedReservation ||
       table.manualState === 'ocupada'
     ) {
@@ -1548,6 +1721,11 @@ export function computeLiveTablesOverview(
       table,
       liveState,
       activeOrder,
+      openTableOrders,
+      readyToServeOrders,
+      tableBillTotalBs,
+      unpaidTotalBs,
+      pendingCalls,
       activeSeatedReservation,
       nextTodayReservation,
     };

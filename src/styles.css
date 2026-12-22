@@ -6930,3 +6930,341 @@ a:focus-visible {
   gap: 8px;
   align-items: center;
 }
+
+
+/* ==========================================================================
+   V8: ESTACIÓN DE MESERO (/mesero), LLAMADOS DE MESA EN VIVO Y PULIDO HEADER
+   ========================================================================== */
+
+/* Evitar truncamiento del nombre/saludo del negocio en cabecera PC */
+@media (min-width: 1024px) {
+  .header-left {
+    min-width: 245px;
+    flex-shrink: 0;
+  }
+
+  .desktop-nav-pill {
+    padding: 8px 11px;
+    font-size: 12.5px;
+  }
+}
+
+.biz-station-picker.is-four-cols {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 480px) {
+  .biz-station-picker.is-four-cols {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.customer-biz-link.is-waiter-station {
+  background: #c2410c;
+}
+
+.showroom-mode-btn.is-architect-subtle {
+  background: rgba(255, 255, 255, 0.07);
+  border-style: dashed;
+  font-size: 11.5px;
+}
+
+.showroom-mode-btn.is-architect-subtle.is-active {
+  background: #ea580c;
+  border-style: solid;
+}
+
+/* Botones de Asistencia en Mesa (Llamar Mesero / Llajua / Cuenta) */
+.seated-call-pill {
+  min-height: 34px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  background: #14532d;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: transform 130ms var(--ease-out-strong);
+}
+
+.seated-call-pill:active {
+  transform: scale(0.96);
+}
+
+/* Balizas en vivo sobre las mesas del Showroom 2.5D (Llamado y Plato Listo) */
+@keyframes beaconPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+.tabletop-call-beacon {
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #ffffff;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(245, 158, 11, 0.55);
+  animation: beaconPulse 1.4s ease-in-out infinite;
+  z-index: 6;
+}
+
+.tabletop-ready-beacon {
+  position: absolute;
+  top: -10px;
+  left: -8px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #16a34a;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 10px rgba(22, 163, 74, 0.55);
+  animation: beaconPulse 1.4s ease-in-out infinite;
+  z-index: 6;
+}
+
+/* Estación de Mesero (/mesero) */
+.waiter-station-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.waiter-live-alerts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 10px;
+}
+
+.waiter-alert-card {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 12px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  box-shadow: 0 8px 20px rgba(28, 16, 10, 0.09);
+}
+
+.waiter-alert-card.is-kitchen-ready {
+  border-left: 5px solid #16a34a;
+  background: #f0fdf4;
+}
+
+.waiter-alert-card.is-table-call {
+  border-left: 5px solid #f59e0b;
+  background: #fffbeb;
+}
+
+.waiter-alert-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.waiter-alert-info strong {
+  font-size: 13.5px;
+  color: #191614;
+}
+
+.waiter-alert-info small {
+  font-size: 11.5px;
+  color: #5c524b;
+}
+
+.waiter-alert-pill {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.waiter-alert-pill.is-green {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.waiter-alert-pill.is-amber {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.waiter-serve-now-btn {
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 11px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 4px 12px rgba(22, 163, 74, 0.3);
+}
+
+.waiter-comandero-body,
+.waiter-bill-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.waiter-touch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.waiter-draft-summary {
+  background: #faf4ec;
+  border: 1.5px solid rgba(22, 163, 74, 0.3);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.waiter-draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.waiter-orders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.waiter-round-card {
+  background: #faf6f0;
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+
+/* ==========================================================================
+   V9: PULIDO POST-SIMULACIÓN 4 ROLES (CERO TRUNCAMIENTO HEADER, POS COMPACTO,
+       SIDEBAR CLIENTE DESDE 960PX Y ALERTAS COMPACTAS EN MESERO)
+   ========================================================================== */
+
+/* Garantizar que el nombre de la pollería NUNCA se recorte en ninguna resolución */
+.top-header {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.brand-wordmark {
+  flex-shrink: 0;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.header-left {
+  flex: 1 1 250px;
+}
+
+@media (min-width: 1024px) and (max-width: 1280px) {
+  .top-header .desktop-top-nav {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* Mostrar el sidebar derecho "Tu Pedido en Vivo" desde 960px (laptops y pantallas divididas) */
+@media (min-width: 960px) {
+  .app-container.is-customer-container {
+    max-width: 1380px;
+    padding-bottom: 48px;
+  }
+
+  .is-customer-portal .bottom-nav-dock {
+    display: none;
+  }
+
+  .is-customer-portal .app-toast {
+    bottom: 26px;
+  }
+
+  .customer-main-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 345px;
+    gap: 22px;
+    align-items: start;
+  }
+
+  .desktop-cart-sidebar {
+    display: block;
+    position: sticky;
+    top: 18px;
+  }
+}
+
+/* Ticket POS en Caja compacto con botón ACEPTAR/COBRAR siempre visible en 900px */
+@media (min-width: 1081px) {
+  .pos-ticket-card {
+    max-height: calc(100dvh - 110px);
+    overflow-y: auto;
+    padding: 14px 16px;
+    gap: 10px;
+  }
+
+  .pos-ticket-lines {
+    max-height: 175px;
+  }
+
+  .pos-form-block {
+    padding: 9px 11px;
+    gap: 7px;
+  }
+
+  .pos-submit-kitchen-btn {
+    position: sticky;
+    bottom: -14px;
+    z-index: 4;
+  }
+}
+
+/* Alertas compactas en /mesero para mantener el Showroom 2.5D siempre visible arriba */
+.waiter-live-alerts-grid {
+  grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
+  gap: 8px;
+}
+
+.waiter-alert-card {
+  padding: 9px 12px;
+  border-radius: 13px;
+}

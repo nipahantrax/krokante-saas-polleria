@@ -22,6 +22,7 @@ import {
   Search,
   Trash2,
   Upload,
+  Utensils,
   UtensilsCrossed,
   Volume2,
   VolumeX,
@@ -51,6 +52,7 @@ import {
   loadTenantOrders,
   loadTenantProducts,
   loadTenantReservations,
+  loadTenantTableCalls,
   loadTenants,
   loadTenantTables,
   navigateApp,
@@ -66,6 +68,7 @@ import {
   saveTenantProducts,
   subscribeRealtime,
   TableReservation,
+  TableServiceCall,
   toggleOrderLineCheck,
   updateOrderPaymentStatus,
   updateOrderStatus,
@@ -73,14 +76,16 @@ import {
 import { BusinessLoginView, StationTarget } from './BusinessLoginView';
 import { CashierPosView } from './CashierPosView';
 import { KitchenComandaCard } from './KitchenComandaCard';
+import { WaiterFloorView } from './WaiterFloorView';
 
-type BusinessTab = 'caja' | 'kds' | 'menu' | 'qr';
+type BusinessTab = 'mesero' | 'caja' | 'kds' | 'menu' | 'qr';
 
 interface BusinessAppProps {
   routeView: Exclude<AppRouteView, 'customer'>;
 }
 
 function mapRouteToTab(routeView: Exclude<AppRouteView, 'customer'>): BusinessTab {
+  if (routeView === 'mesero') return 'mesero';
   if (routeView === 'caja') return 'caja';
   if (routeView === 'cocina') return 'kds';
   return 'menu';
@@ -110,6 +115,9 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
   );
   const [reservations, setReservations] = useState<TableReservation[]>(() =>
     authedSlug ? loadTenantReservations(authedSlug) : []
+  );
+  const [tableCalls, setTableCalls] = useState<TableServiceCall[]>(() =>
+    authedSlug ? loadTenantTableCalls(authedSlug) : []
   );
 
   const [activeTab, setActiveTab] = useState<BusinessTab>(() => mapRouteToTab(routeView));
@@ -187,6 +195,7 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
     setOrders(loadTenantOrders(authedSlug));
     setTables(loadTenantTables(authedSlug, activeTenant?.tableCount ?? 12));
     setReservations(loadTenantReservations(authedSlug));
+    setTableCalls(loadTenantTableCalls(authedSlug));
   }, [authedSlug, activeTenant?.tableCount]);
 
   useEffect(() => {
@@ -195,7 +204,9 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
       return;
     }
     const stationLabel =
-      activeTab === 'caja'
+      activeTab === 'mesero'
+        ? 'Mesero y Salón'
+        : activeTab === 'caja'
         ? 'Caja POS'
         : activeTab === 'kds'
         ? 'Monitor Cocina KDS'
@@ -229,9 +240,13 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
         setOrders(loadTenantOrders(authedSlug));
         setTables(loadTenantTables(authedSlug, curr?.tableCount ?? 12));
         setReservations(loadTenantReservations(authedSlug));
+        setTableCalls(loadTenantTableCalls(authedSlug));
         if (eventType === 'new_order' && soundRef.current) {
           playKitchenChime();
           notify('¡Nueva comanda en vivo recibida!');
+        } else if (eventType === 'new_table_call') {
+          if (soundRef.current) playKitchenChime();
+          notify('🔔 ¡Cliente llamando al Mesero en Salón!');
         } else if (eventType === 'new_reservation') {
           if (soundRef.current) playKitchenChime();
           notify('¡Nueva reserva de mesa recibida en vivo!');
@@ -349,6 +364,9 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
     const pendingPaymentsCount = valid.filter(
       (o) => o.orderSource !== 'caja' && o.paymentStatus !== 'verificado'
     ).length;
+    const waiterAlertsCount =
+      valid.filter((o) => o.modality === 'mesa' && o.status === 'listo' && !o.tableClosed)
+        .length + tableCalls.filter((c) => !c.resolved).length;
     return {
       totalSales,
       qrSales,
@@ -356,8 +374,9 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
       avg: valid.length > 0 ? totalSales / valid.length : 0,
       activeCount,
       pendingPaymentsCount,
+      waiterAlertsCount,
     };
-  }, [orders]);
+  }, [orders, tableCalls]);
 
   const switchStationTab = (tab: BusinessTab) => {
     setActiveTab(tab);
@@ -365,7 +384,13 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
       setKdsTvFullscreen(false);
     }
     const targetPath =
-      tab === 'caja' ? '/caja' : tab === 'kds' ? '/cocina' : '/panel';
+      tab === 'mesero'
+        ? '/mesero'
+        : tab === 'caja'
+        ? '/caja'
+        : tab === 'kds'
+        ? '/cocina'
+        : '/panel';
     if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
@@ -388,7 +413,13 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
   // Si no ha iniciado sesión, mostrar login de negocios con selector de estación (Caja / Cocina / Admin)
   if (!activeTenant) {
     const initialStation: StationTarget =
-      routeView === 'caja' ? 'caja' : routeView === 'cocina' ? 'cocina' : 'panel';
+      routeView === 'mesero'
+        ? 'mesero'
+        : routeView === 'caja'
+        ? 'caja'
+        : routeView === 'cocina'
+        ? 'cocina'
+        : 'panel';
     return (
       <div className="app-shell" style={tenantThemeStyle}>
         <BusinessLoginView
@@ -397,7 +428,9 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
             setTenants(loadTenants());
             setAuthedSlug(tenant.slug);
             const nextTab: BusinessTab =
-              chosenStation === 'caja'
+              chosenStation === 'mesero'
+                ? 'mesero'
+                : chosenStation === 'caja'
                 ? 'caja'
                 : chosenStation === 'cocina'
                 ? 'kds'
@@ -673,12 +706,26 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
               <button
                 type="button"
                 role="tab"
+                aria-selected={activeTab === 'mesero'}
+                className={`master-tab-pill ${activeTab === 'mesero' ? 'is-active' : ''}`}
+                onClick={() => switchStationTab('mesero')}
+              >
+                <Utensils size={16} />
+                <span>1. Mesero / Salón</span>
+                {stats.waiterAlertsCount > 0 && (
+                  <span className="tab-alert-badge">{stats.waiterAlertsCount}</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                role="tab"
                 aria-selected={activeTab === 'caja'}
                 className={`master-tab-pill ${activeTab === 'caja' ? 'is-active' : ''}`}
                 onClick={() => switchStationTab('caja')}
               >
                 <Calculator size={16} />
-                <span>Sección 2: Caja POS</span>
+                <span>2. Caja POS</span>
                 {stats.pendingPaymentsCount > 0 && (
                   <span className="tab-alert-badge">{stats.pendingPaymentsCount}</span>
                 )}
@@ -692,7 +739,7 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
                 onClick={() => switchStationTab('kds')}
               >
                 <ChefHat size={16} />
-                <span>Sección 3: Cocina KDS ({stats.activeCount})</span>
+                <span>3. Cocina KDS ({stats.activeCount})</span>
               </button>
 
               <button
@@ -703,7 +750,7 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
                 onClick={() => switchStationTab('menu')}
               >
                 <UtensilsCrossed size={16} />
-                <span>Menú, Precios y Config</span>
+                <span>4. Menú y Config</span>
               </button>
 
               <button
@@ -720,7 +767,27 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
           </>
         )}
 
-        {/* ESTACIÓN 2: TERMINAL POS DE CAJAS (/caja) */}
+        {/* ESTACIÓN 1 DE PERSONAL: MESERO Y SALÓN EN VIVO (/mesero) */}
+        {activeTab === 'mesero' && (
+          <WaiterFloorView
+            tenant={activeTenant}
+            products={products}
+            orders={orders}
+            tables={tables}
+            reservations={reservations}
+            tableCalls={tableCalls}
+            soundEnabled={soundEnabled}
+            onDataChanged={() => {
+              setOrders(loadTenantOrders(activeTenant.slug));
+              setTables(loadTenantTables(activeTenant.slug, activeTenant.tableCount));
+              setReservations(loadTenantReservations(activeTenant.slug));
+              setTableCalls(loadTenantTableCalls(activeTenant.slug));
+            }}
+            onNotify={notify}
+          />
+        )}
+
+        {/* ESTACIÓN 2 DE PERSONAL: TERMINAL POS DE CAJAS (/caja) */}
         {activeTab === 'caja' && (
           <CashierPosView
             tenant={activeTenant}
@@ -728,11 +795,13 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
             orders={orders}
             tables={tables}
             reservations={reservations}
+            tableCalls={tableCalls}
             soundEnabled={soundEnabled}
             onOrdersChanged={() => {
               setOrders(loadTenantOrders(activeTenant.slug));
               setTables(loadTenantTables(activeTenant.slug, activeTenant.tableCount));
               setReservations(loadTenantReservations(activeTenant.slug));
+              setTableCalls(loadTenantTableCalls(activeTenant.slug));
             }}
             onVerifyOnlinePayment={handleVerifyOnlinePayment}
             onPreviewReceipt={setReceiptPreview}

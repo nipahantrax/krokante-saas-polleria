@@ -52,7 +52,9 @@ import {
   printThermalTicket,
   RestaurantTable,
   sanitizeText,
+  settleAndReleaseTable,
   TableReservation,
+  TableServiceCall,
 } from '../utils/tenantStore';
 import { LiveTablesManagerView } from './LiveTablesManagerView';
 
@@ -62,6 +64,7 @@ interface CashierPosViewProps {
   orders: OrderRecord[];
   tables: RestaurantTable[];
   reservations: TableReservation[];
+  tableCalls: TableServiceCall[];
   soundEnabled: boolean;
   onOrdersChanged: () => void;
   onVerifyOnlinePayment: (orderId: string, nextStatus: PaymentStatus) => void;
@@ -80,6 +83,7 @@ export function CashierPosView({
   orders,
   tables,
   reservations,
+  tableCalls,
   soundEnabled,
   onOrdersChanged,
   onVerifyOnlinePayment,
@@ -143,13 +147,42 @@ export function CashierPosView({
     return map;
   }, [posCart]);
 
+  // Pedidos Online fuera del local (Para llevar / Delivery) que verifican pago por WhatsApp
   const onlineOrders = useMemo(
     () =>
       orders.filter(
-        (o) => o.orderSource !== 'caja' && o.status !== 'cancelado'
+        (o) =>
+          o.orderSource !== 'caja' &&
+          o.modality !== 'mesa' &&
+          o.status !== 'cancelado'
       ),
     [orders]
   );
+
+  // Cuentas abiertas de mesas en el salón que aún no pagaron
+  const openSalonTableGroups = useMemo(() => {
+    const byTable = new Map<
+      number,
+      { tableNumber: number; totalBs: number; orders: OrderRecord[] }
+    >();
+    for (const ord of orders) {
+      if (
+        ord.modality === 'mesa' &&
+        ord.tableNumber &&
+        ord.status !== 'cancelado' &&
+        !ord.tableClosed &&
+        ord.paymentStatus !== 'verificado'
+      ) {
+        const prev = byTable.get(ord.tableNumber);
+        byTable.set(ord.tableNumber, {
+          tableNumber: ord.tableNumber,
+          totalBs: (prev?.totalBs ?? 0) + ord.totalBs,
+          orders: [...(prev?.orders ?? []), ord],
+        });
+      }
+    }
+    return Array.from(byTable.values()).sort((a, b) => a.tableNumber - b.tableNumber);
+  }, [orders]);
 
   const pendingOnlineCount = useMemo(
     () => onlineOrders.filter((o) => o.paymentStatus !== 'verificado').length,
@@ -182,8 +215,11 @@ export function CashierPosView({
       onNotify(`"${product.title}" está marcado como agotado`);
       return;
     }
+    const hasCuts =
+      product.allowCustomization !== false &&
+      (product.hasChickenCuts ?? product.category === 'buckets');
     const customization: OrderItemCustomization = custom ?? {
-      cut: product.allowCustomization !== false ? CHICKEN_CUTS[0] : '',
+      cut: hasCuts ? CHICKEN_CUTS[0] : '',
       preparation:
         product.allowCustomization !== false
           ? product.spicy
@@ -571,14 +607,18 @@ export function CashierPosView({
                         <button
                           type="button"
                           className="pos-custom-btn"
-                          title="Elegir presa, picante o extras"
+                          title="Personalizar plato o extras"
                           onClick={() => {
                             setEditingLine(null);
                             setCustomizingProduct(product);
                           }}
                         >
                           <SlidersHorizontal size={13} />
-                          <span>Presa</span>
+                          <span>
+                            {(product.hasChickenCuts ?? product.category === 'buckets')
+                              ? 'Presa'
+                              : 'Extras'}
+                          </span>
                         </button>
                       )}
                     </div>
@@ -668,7 +708,10 @@ export function CashierPosView({
                               }
                             }}
                           >
-                            Cambiar presa/nota
+                            {(products.find((p) => p.id === line.productId)
+                              ?.allowCustomization !== false)
+                              ? 'Opciones / nota'
+                              : 'Agregar nota'}
                           </button>
                         </div>
                       </div>
@@ -926,6 +969,58 @@ export function CashierPosView({
       ) : subMode === 'pagos_online' ? (
         /* SUB-VISTA 2: BANDEJA DE REGISTROS DE PAGO DE PEDIDOS ONLINE / WHATSAPP */
         <div className="online-payments-inbox">
+          {/* Cuentas Abiertas de Salón por si el comensal se acerca a pagar su mesa en Caja */}
+          {openSalonTableGroups.length > 0 && (
+            <div className="whatsapp-config-card" style={{ marginBottom: 4 }}>
+              <span className="eyebrow-tag">
+                CUENTAS ABIERTAS DE SALÓN (COBRO EN CAJA Y LIBERACIÓN DE MESA)
+              </span>
+              <div className="online-payments-grid">
+                {openSalonTableGroups.map((grp) => (
+                  <div key={grp.tableNumber} className="online-pay-card">
+                    <div className="online-pay-top">
+                      <span className="online-folio-badge">
+                        Salón • Mesa #{grp.tableNumber}
+                      </span>
+                      <strong>{formatBs(grp.totalBs)}</strong>
+                    </div>
+                    <div className="online-pay-items">
+                      {grp.orders.flatMap((o) =>
+                        o.items.map((it) => (
+                          <span key={`${o.id}-${it.lineId}`} className="online-item-chip">
+                            {it.qty}× {it.title}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                    <div className="online-pay-actions">
+                      <button
+                        type="button"
+                        className="verify-pay-confirm-btn"
+                        onClick={() => {
+                          settleAndReleaseTable(
+                            tenant.slug,
+                            grp.tableNumber,
+                            'efectivo'
+                          );
+                          onOrdersChanged();
+                          onNotify(
+                            `✓ Mesa #${grp.tableNumber} cobrada (${formatBs(
+                              grp.totalBs
+                            )}) y liberada`
+                          );
+                        }}
+                      >
+                        <CheckCircle2 size={14} /> Cobrar y Liberar Mesa #
+                        {grp.tableNumber}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="online-inbox-header">
             <div>
               <span className="eyebrow-tag">
@@ -1128,6 +1223,7 @@ export function CashierPosView({
           tables={tables}
           orders={orders}
           reservations={reservations}
+          tableCalls={tableCalls}
           onDataChanged={onOrdersChanged}
           onOpenPosForTable={(tblNum) => {
             setPosModality('mesa');

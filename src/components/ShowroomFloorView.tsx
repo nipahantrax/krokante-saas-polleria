@@ -22,7 +22,7 @@ import {
   Users,
   Utensils,
 } from 'lucide-react';
-import { TenantConfig } from '../data/menuData';
+import { formatBs, TenantConfig } from '../data/menuData';
 import {
   addTenantShowroomTable,
   buildReservationWhatsAppMessage,
@@ -517,23 +517,40 @@ export function ShowroomFloorView({
             <span>Reservar por Día y Hora</span>
           </button>
 
-          <button
-            type="button"
-            className={`showroom-mode-btn is-architect ${
-              mode === 'edit' ? 'is-active' : ''
-            }`}
-            onClick={() => {
-              setMode(mode === 'edit' ? 'select' : 'edit');
-              setOccupiedPromptTable(null);
-            }}
-          >
-            {mode === 'edit' ? <Check size={15} /> : <Pencil size={15} />}
-            <span>
-              {mode === 'edit'
-                ? 'Guardar Salón'
-                : 'Editar Salón (Mover / +Mesas)'}
-            </span>
-          </button>
+          {isStaffContext ? (
+            <button
+              type="button"
+              className={`showroom-mode-btn is-architect ${
+                mode === 'edit' ? 'is-active' : ''
+              }`}
+              onClick={() => {
+                setMode(mode === 'edit' ? 'select' : 'edit');
+                setOccupiedPromptTable(null);
+              }}
+            >
+              {mode === 'edit' ? <Check size={15} /> : <Pencil size={15} />}
+              <span>
+                {mode === 'edit'
+                  ? 'Guardar Salón'
+                  : 'Editar Salón (Mover / +Mesas)'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`showroom-mode-btn is-architect-subtle ${
+                mode === 'edit' ? 'is-active' : ''
+              }`}
+              title="Modo demostración: mover, añadir o quitar mesas del salón"
+              onClick={() => {
+                setMode(mode === 'edit' ? 'select' : 'edit');
+                setOccupiedPromptTable(null);
+              }}
+            >
+              {mode === 'edit' ? <Check size={14} /> : <Pencil size={14} />}
+              <span>{mode === 'edit' ? 'Guardar Salón' : 'Personalizar Salón'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -869,7 +886,15 @@ export function ShowroomFloorView({
 
           {/* RENDERIZADO 2.5D DE CADA MESA CON SUS SILLAS REALISTAS */}
           {liveTables.map((info) => {
-            const { table, liveState, activeOrder, nextTodayReservation } = info;
+            const {
+              table,
+              liveState,
+              activeOrder,
+              readyToServeOrders,
+              pendingCalls,
+              tableBillTotalBs,
+              nextTodayReservation,
+            } = info;
             const isDragging = draggingNum === table.number && dragCoords !== null;
             const x = isDragging ? dragCoords.xPct : table.xPct;
             const y = isDragging ? dragCoords.yPct : table.yPct;
@@ -938,8 +963,21 @@ export function ShowroomFloorView({
                   />
                 ))}
 
-                {/* Tablero realista de madera con QR y platos si está ocupada */}
+                {/* Tablero realista de madera con QR, alertas de mesero y platos si está ocupada */}
                 <span className="showroom-tabletop">
+                  {pendingCalls.length > 0 && mode !== 'reserve' && (
+                    <span className="tabletop-call-beacon" aria-hidden="true">
+                      🔔
+                    </span>
+                  )}
+                  {readyToServeOrders.length > 0 &&
+                    isStaffContext &&
+                    mode !== 'reserve' && (
+                      <span className="tabletop-ready-beacon" aria-hidden="true">
+                        LISTO
+                      </span>
+                    )}
+
                   {visualState === 'ocupada' && mode !== 'reserve' && (
                     <span className="tabletop-plates" aria-hidden="true">
                       <i />
@@ -965,7 +1003,9 @@ export function ShowroomFloorView({
                       : !table.enabled
                       ? 'CERRADA'
                       : liveState === 'ocupada'
-                      ? activeOrder
+                      ? isStaffContext && tableBillTotalBs > 0
+                        ? formatBs(tableBillTotalBs)
+                        : activeOrder
                         ? activeOrder.folio
                         : 'OCUPADA'
                       : liveState === 'reservada'

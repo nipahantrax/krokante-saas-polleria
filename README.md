@@ -2,15 +2,16 @@
 
 Plataforma SaaS responsiva (celular, tablet, PC y Smart TV) en español con precios en Bolivianos (`Bs.`), diseñada alrededor de las **3 estaciones operativas reales** de una pollería moderna + panel administrativo por negocio.
 
-## Las 3 Secciones / Estaciones en Tiempo Real
+## Las 4 Estaciones / Roles en Tiempo Real (+ Admin `/panel`)
 
-1. **Sección 1 — Menú Público de Clientes (`/`)**:
-   - Ejemplos: `/?negocio=krokante&mesa=1` o `/?negocio=polleria-don-pepe&mesa=1`
-   - **Atención en Mesa QR sin Filas**: cuando el cliente llega al local, se sienta en una mesa libre y escanea el QR de su mesa (ej. `Mesa #1`), el menú abre directamente vinculado a esa mesa para que pida desde su asiento sin hacer fila en caja (marcando la mesa como ocupada en vivo).
-   - **Mapa de Mesas Habilitadas en Vivo y Reservas por Día/Hora**: plano interactivo del salón por negocio donde el cliente ve qué mesas están libres/ocupadas/reservadas en tiempo real, o reserva una mesa eligiendo fecha, hora y cantidad de personas.
-   - **En PC/Laptop (`>= 1100px`)**: layout de 2 columnas con barra lateral fija **"Tu Pedido en Vivo"** y sugerencias de bebidas/postres en 1 clic (sin barra inferior duplicada).
-   - **En Celular/Tablet**: categorías fijas al hacer scroll, control `− N +` directo en cada tarjeta, checkout express en Mesa QR y memoria automática de datos del cliente.
-   - **Flujo de Pedido Online desde Casa**: cuando un cliente confirma un pedido en línea, la comanda **entra directo a Cocina (`/cocina`)**, registra simultáneamente el **cobro pendiente en Caja (`/caja`)** y abre **WhatsApp (`+591 76264631`)** para que el cliente envíe su comprobante QR.
+1. **Rol 1 — Clientes: Showroom 2.5D + Menú QR (`/`)**:
+   - Ejemplos: `/?negocio=krokante` o `/?negocio=polleria-don-pepe` (abre primero el **Showroom 2.5D del Salón**; al tocar una mesa abre el menú de esa mesa).
+   - **Atención en Mesa QR sin Filas**: botones en vivo para **Llamar Mesero**, **Pedir Llajua / Servilletas** y **Pedir la Cuenta**, con envío directo a Cocina sin ventanas emergentes innecesarias.
+   - **Pedidos Online desde Casa (`Para llevar` / `Delivery`)**: envío directo a Cocina (`/cocina`), registro de pago en Caja (`/caja`) y apertura de WhatsApp (`+591 76264631`) para comprobante QR.
+
+2. **Rol 2 — Estación de Mesero y Salón (`/mesero`)**:
+   - Protegido con usuario y contraseña del negocio.
+   - **Showroom 2.5D en vivo** con balizas pulsantes de llamados de mesa (`🔔`) y bandejas listas en cocina (`LISTO`), comandero táctil rápido para abrir cuentas o **agregar rondas** a una mesa, y cobro en mesa (Efectivo / QR Simple / POS) liberando la mesa en 1 clic.
 
 2. **Sección 2 — Terminal Táctil POS de Caja (`/caja`)**:
    - Protegido con usuario y contraseña del negocio.

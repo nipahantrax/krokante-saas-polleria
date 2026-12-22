@@ -10,6 +10,7 @@ import {
 import {
   ArrowRight,
   Bell,
+  BellRing,
   Bike,
   Calculator,
   CalendarDays,
@@ -22,6 +23,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Flame,
   Heart,
   Home,
   LayoutGrid,
@@ -33,6 +35,7 @@ import {
   Pencil,
   Plus,
   QrCode,
+  Receipt,
   Search,
   Settings,
   ShoppingBag,
@@ -69,6 +72,7 @@ import {
   compressImageFileToDataUrl,
   computeLiveTablesOverview,
   createNewOrder,
+  createTableServiceCall,
   darkenHex,
   formatDateHuman,
   getEffectivePaymentQrUrl,
@@ -82,6 +86,7 @@ import {
   loadTenantOrders,
   loadTenantProducts,
   loadTenantReservations,
+  loadTenantTableCalls,
   loadTenants,
   loadTenantTables,
   navigateApp,
@@ -96,7 +101,9 @@ import {
   saveLastOrderId,
   saveLastReservationId,
   subscribeRealtime,
+  TableCallReason,
   TableReservation,
+  TableServiceCall,
 } from './utils/tenantStore';
 
 type NavTab = 'home' | 'menu' | 'orders' | 'offers' | 'favorites';
@@ -135,6 +142,9 @@ export function CustomerApp() {
   const [reservations, setReservations] = useState<TableReservation[]>(() =>
     loadTenantReservations(activeSlug)
   );
+  const [tableCalls, setTableCalls] = useState<TableServiceCall[]>(() =>
+    loadTenantTableCalls(activeSlug)
+  );
   const [lastReservationId, setLastReservationId] = useState<string | null>(() =>
     loadLastReservationId(activeSlug)
   );
@@ -169,53 +179,9 @@ export function CustomerApp() {
   const [heroPaused, setHeroPaused] = useState(false);
   const dragStartX = useRef<number | null>(null);
 
-  // Favoritos y Carrito
+  // Favoritos y Carrito (inicia limpio para que cada cliente arme su propio pedido real)
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
-  const [cart, setCart] = useState<OrderLineItem[]>(() => {
-    const initialList = loadTenantProducts(activeSlug).filter((p) => !p.hidden);
-    const seed: OrderLineItem[] = [];
-    if (initialList[0]) {
-      seed.push({
-        lineId: 'init-1',
-        productId: initialList[0].id,
-        title: initialList[0].title,
-        image: initialList[0].image,
-        basePriceBs: initialList[0].priceBs,
-        extrasPriceBs: 0,
-        unitPriceBs: initialList[0].priceBs,
-        qty: 1,
-        customization: {
-          cut: CHICKEN_CUTS[0],
-          preparation: 'Original Dorado',
-          side: SIDE_CHOICES[0],
-          sauces: ['Llajua Casera', 'Mayonesa'],
-          extraIds: [],
-          note: '',
-        },
-      });
-    }
-    if (initialList[1]) {
-      seed.push({
-        lineId: 'init-2',
-        productId: initialList[1].id,
-        title: initialList[1].title,
-        image: initialList[1].image,
-        basePriceBs: initialList[1].priceBs,
-        extrasPriceBs: 0,
-        unitPriceBs: initialList[1].priceBs,
-        qty: 1,
-        customization: {
-          cut: 'Pecho',
-          preparation: 'Picante Crocante',
-          side: SIDE_CHOICES[0],
-          sauces: ['Llajua Casera'],
-          extraIds: [],
-          note: '',
-        },
-      });
-    }
-    return seed;
-  });
+  const [cart, setCart] = useState<OrderLineItem[]>([]);
   const [promoApplied, setPromoApplied] = useState(false);
 
   // Datos de checkout recordados automáticamente en localStorage para clientes recurrentes
@@ -268,6 +234,7 @@ export function CustomerApp() {
     setOrders(loadTenantOrders(activeSlug));
     setTables(loadTenantTables(activeSlug, activeTenant?.tableCount ?? 12));
     setReservations(loadTenantReservations(activeSlug));
+    setTableCalls(loadTenantTableCalls(activeSlug));
     setLastPlacedOrderId(loadLastOrderId(activeSlug));
     setLastReservationId(loadLastReservationId(activeSlug));
   }, [activeSlug, activeTenant?.tableCount]);
@@ -305,6 +272,7 @@ export function CustomerApp() {
         setOrders(loadTenantOrders(activeSlug));
         setTables(loadTenantTables(activeSlug, currTenant?.tableCount ?? 12));
         setReservations(loadTenantReservations(activeSlug));
+        setTableCalls(loadTenantTableCalls(activeSlug));
       }
     });
   }, [activeSlug]);
@@ -326,9 +294,15 @@ export function CustomerApp() {
   }, [lastPlacedOrderId, orders]);
 
   const liveTables = useMemo(
-    () => computeLiveTablesOverview(tables, orders, reservations),
-    [orders, reservations, tables]
+    () => computeLiveTablesOverview(tables, orders, reservations, tableCalls),
+    [orders, reservations, tableCalls, tables]
   );
+
+  const handleCallWaiterFromTable = (reason: TableCallReason) => {
+    const created = createTableServiceCall(activeTenant.slug, tableNumber, reason);
+    setTableCalls(loadTenantTableCalls(activeTenant.slug));
+    triggerToast(`🔔 Mesa #${tableNumber}: ${created.label} enviado al Mesero`);
+  };
 
   const freeTablesCount = useMemo(
     () => liveTables.filter((t) => t.liveState === 'libre').length,
@@ -542,11 +516,14 @@ export function CustomerApp() {
       triggerToast('Este plato se agotó en cocina');
       return;
     }
+    const hasCuts =
+      product.allowCustomization !== false &&
+      (product.hasChickenCuts ?? product.category === 'buckets');
     addLineToCart(
       product,
       1,
       {
-        cut: product.allowCustomization !== false ? CHICKEN_CUTS[0] : '',
+        cut: hasCuts ? CHICKEN_CUTS[0] : '',
         preparation:
           product.allowCustomization !== false
             ? product.spicy
@@ -665,11 +642,12 @@ export function CustomerApp() {
     }
     if (cart.length === 0) return;
 
-    const cleanName = sanitizeText(customerName.trim(), 50);
-    if (!cleanName) {
+    const rawTypedName = sanitizeText(customerName.trim(), 50);
+    if (!rawTypedName && modality !== 'mesa') {
       setCheckoutError('Ingresa tu nombre para identificar tu pedido.');
       return;
     }
+    const cleanName = rawTypedName || `Comensal Mesa #${tableNumber}`;
     const cleanPhone = sanitizeText(customerPhone.trim(), 20);
     const cleanAddress = sanitizeText(deliveryAddress.trim(), 120);
     const cleanMapLink = deliveryMapLink.trim();
@@ -690,10 +668,14 @@ export function CustomerApp() {
       return;
     }
 
-    // Recordar datos del cliente para su próximo pedido en 1 clic
+    // Recordar solo nombres personales reales (no marcadores genéricos de mesa)
+    const isGenericTableName = /^(cliente\s+mesa|comensal\s+mesa|mesa\s*#)/i.test(
+      rawTypedName
+    );
     saveCustomerProfile({
-      name: cleanName,
-      phone: cleanPhone,
+      name:
+        rawTypedName && !isGenericTableName ? rawTypedName : savedProfile.name,
+      phone: cleanPhone || savedProfile.phone,
       address: cleanAddress || savedProfile.address,
       mapLink: cleanMapLink || savedProfile.mapLink,
     });
@@ -731,7 +713,18 @@ export function CustomerApp() {
     setGeneralNote('');
     setCartOpen(false);
     setReceiptModalOrder(created);
-    window.open(buildWhatsAppUrl(created, activeTenant), '_blank', 'noopener,noreferrer');
+    // Si pide desde casa (Para llevar / Delivery) abrir WhatsApp para comprobante; si está sentado en Mesa entra directo a Cocina y Mesero sin ventanas emergentes innecesarias
+    if (modality !== 'mesa') {
+      window.open(
+        buildWhatsAppUrl(created, activeTenant),
+        '_blank',
+        'noopener,noreferrer'
+      );
+    } else {
+      triggerToast(
+        `¡Orden #${created.folio} enviada directo a Cocina para tu Mesa #${tableNumber}!`
+      );
+    }
   };
 
   const handleHeroPointerDown = (e: PointerEvent) => {
@@ -803,7 +796,7 @@ export function CustomerApp() {
               }`}
               onClick={handleReturnToShowroom}
             >
-              <CalendarDays size={16} /> Salón de Mesas ({freeTablesCount} libres)
+              <CalendarDays size={16} /> Salón ({freeTablesCount})
             </button>
             <button
               type="button"
@@ -832,7 +825,7 @@ export function CustomerApp() {
                 setShowAllCombos(true);
               }}
             >
-              <LayoutGrid size={16} /> Menú Completo
+              <LayoutGrid size={16} /> Menú
             </button>
             <button
               type="button"
@@ -1058,17 +1051,31 @@ export function CustomerApp() {
               <div className="seated-qr-actions">
                 <button
                   type="button"
-                  className="seated-action-btn"
-                  onClick={handleReturnToShowroom}
+                  className="seated-call-pill"
+                  onClick={() => handleCallWaiterFromTable('mesero')}
                 >
-                  ← Ver Salón Showroom ({freeTablesCount} libres)
+                  <BellRing size={13} /> Llamar Mesero
+                </button>
+                <button
+                  type="button"
+                  className="seated-call-pill"
+                  onClick={() => handleCallWaiterFromTable('llajua_servilletas')}
+                >
+                  <Flame size={13} /> Pedir Llajua / Extras
+                </button>
+                <button
+                  type="button"
+                  className="seated-call-pill"
+                  onClick={() => handleCallWaiterFromTable('cuenta')}
+                >
+                  <Receipt size={13} /> Pedir la Cuenta
                 </button>
                 <button
                   type="button"
                   className="seated-action-btn is-outline"
-                  onClick={() => setTablesModalMode('reserve')}
+                  onClick={handleReturnToShowroom}
                 >
-                  <CalendarDays size={13} /> Reservar otro día/hora
+                  ← Ver Salón ({freeTablesCount} libres)
                 </button>
               </div>
             </div>
@@ -2089,15 +2096,21 @@ export function CustomerApp() {
 
                   <div className="checkout-grid-2">
                     <label className="form-field-label">
-                      <span>Tu Nombre *</span>
+                      <span>
+                        {modality === 'mesa' ? 'Tu Nombre (opcional)' : 'Tu Nombre *'}
+                      </span>
                       <input
                         type="text"
                         className="form-text-input"
-                        placeholder="Ej. Carlos Mamani"
+                        placeholder={
+                          modality === 'mesa'
+                            ? `Ej. Carlos (o Mesa #${tableNumber})`
+                            : 'Ej. Carlos Mamani'
+                        }
                         value={customerName}
                         maxLength={50}
                         onChange={(e) => setCustomerName(e.target.value)}
-                        required
+                        required={modality !== 'mesa'}
                       />
                     </label>
 
@@ -2375,14 +2388,24 @@ export function CustomerApp() {
 
                 <button
                   type="submit"
-                  className="checkout-primary-btn is-whatsapp"
+                  className={`checkout-primary-btn ${
+                    modality === 'mesa' && paymentMethod !== 'qr' ? '' : 'is-whatsapp'
+                  }`}
                   disabled={!activeTenant.isOpen}
                 >
-                  <MessageCircle size={18} />
+                  {modality === 'mesa' && paymentMethod !== 'qr' ? (
+                    <ChefHat size={18} />
+                  ) : (
+                    <MessageCircle size={18} />
+                  )}
                   <span>
-                    {activeTenant.isOpen
-                      ? `Enviar a Cocina y Mandar Comprobante • ${formatBs(totalBs)}`
-                      : 'Local Cerrado Temporalmente'}
+                    {!activeTenant.isOpen
+                      ? 'Local Cerrado Temporalmente'
+                      : modality === 'mesa' && paymentMethod !== 'qr'
+                      ? `Confirmar y Enviar Directo a Cocina (Mesa #${tableNumber}) • ${formatBs(
+                          totalBs
+                        )}`
+                      : `Enviar a Cocina y Mandar Comprobante • ${formatBs(totalBs)}`}
                   </span>
                 </button>
               </form>
@@ -2438,6 +2461,21 @@ export function CustomerApp() {
                           <strong>Pago verificado por Caja ✓</strong>
                           <p>
                             El cajero confirmó tu pago de {formatBs(liveOrder.totalBs)}.
+                          </p>
+                        </div>
+                      </>
+                    ) : liveOrder.modality === 'mesa' &&
+                      liveOrder.paymentMethod !== 'qr' ? (
+                      <>
+                        <Utensils size={18} />
+                        <div>
+                          <strong>
+                            Cuenta abierta en Mesa #{liveOrder.tableNumber} (
+                            {formatBs(liveOrder.totalBs)})
+                          </strong>
+                          <p>
+                            Tu orden ya se está preparando en Cocina. El mesero la
+                            llevará a tu mesa y podrás pagar al finalizar en mesa o caja.
                           </p>
                         </div>
                       </>
@@ -2658,6 +2696,17 @@ export function CustomerApp() {
 
             <div className="customer-biz-footer">
               <p>Estaciones operativas del restaurante (con usuario y clave):</p>
+              <button
+                type="button"
+                className="customer-biz-link is-waiter-station"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  navigateApp('/mesero');
+                }}
+              >
+                <Utensils size={14} />
+                <span>Estación 1: Mesero y Salón →</span>
+              </button>
               <button
                 type="button"
                 className="customer-biz-link is-pos-station"

@@ -33,8 +33,13 @@ export function DishCustomizerModal({
   onClose,
   onConfirm,
 }: DishCustomizerModalProps) {
+  const supportsChickenCuts =
+    product.allowCustomization !== false &&
+    (product.hasChickenCuts ?? product.category === 'buckets');
   const [qty, setQty] = useState(initialQty);
-  const [cut, setCut] = useState<string>(initialCustomization?.cut || CHICKEN_CUTS[0]);
+  const [cut, setCut] = useState<string>(
+    initialCustomization?.cut || (supportsChickenCuts ? CHICKEN_CUTS[0] : '')
+  );
   const [preparation, setPreparation] = useState<string>(
     initialCustomization?.preparation ||
       (product.spicy ? 'Picante Crocante' : 'Original Dorado')
@@ -121,23 +126,25 @@ export function DishCustomizerModal({
 
         {product.allowCustomization !== false && (
           <>
-            {/* 1. Presa / Corte */}
-            <div className="customizer-group">
-              <h4 className="customizer-group-title">1. Elige la Presa</h4>
-              <div className="choice-chips-wrap">
-                {CHICKEN_CUTS.map((itemCut) => (
-                  <button
-                    key={itemCut}
-                    type="button"
-                    className={`choice-chip ${cut === itemCut ? 'is-selected' : ''}`}
-                    onClick={() => setCut(itemCut)}
-                  >
-                    {cut === itemCut && <Check size={13} />}
-                    <span>{itemCut}</span>
-                  </button>
-                ))}
+            {/* 1. Presa / Corte (solo en combos de piezas de pollo) */}
+            {supportsChickenCuts && (
+              <div className="customizer-group">
+                <h4 className="customizer-group-title">1. Elige la Presa</h4>
+                <div className="choice-chips-wrap">
+                  {CHICKEN_CUTS.map((itemCut) => (
+                    <button
+                      key={itemCut}
+                      type="button"
+                      className={`choice-chip ${cut === itemCut ? 'is-selected' : ''}`}
+                      onClick={() => setCut(itemCut)}
+                    >
+                      {cut === itemCut && <Check size={13} />}
+                      <span>{itemCut}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* 2. Sabor / Preparación */}
             <div className="customizer-group">
@@ -269,7 +276,7 @@ export function DishCustomizerModal({
                 product,
                 qty,
                 {
-                  cut: product.allowCustomization !== false ? cut : '',
+                  cut: supportsChickenCuts ? cut : '',
                   preparation:
                     product.allowCustomization !== false ? preparation : '',
                   side: product.allowCustomization !== false ? side : '',

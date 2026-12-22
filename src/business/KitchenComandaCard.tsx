@@ -77,6 +77,7 @@ export function KitchenComandaCard({
     order.items.length > 0 && checkedLinesCount === order.items.length;
 
   const isFromCaja = order.orderSource === 'caja';
+  const isFromMesero = order.orderSource === 'mesero';
   const isPaymentVerified = isFromCaja || order.paymentStatus === 'verificado';
 
   const statusHeaderLabel =
@@ -118,18 +119,34 @@ export function KitchenComandaCard({
           </div>
         </header>
 
-        {/* Sello de Origen y Estado de Pago en Caja (CAJA POS vs ONLINE WHATSAPP) */}
+        {/* Sello de Origen y Estado de Pago (CAJA POS vs MESERO SALÓN vs PEDIDO ONLINE) */}
         <div
           className={`comanda-origin-banner ${
             isPaymentVerified ? 'is-paid' : 'is-pending-pay'
           }`}
         >
           <span className="comanda-origin-left">
-            {isFromCaja ? <Calculator size={12} /> : <Globe size={12} />}
-            <span>{isFromCaja ? 'CAJA POS' : 'PEDIDO ONLINE'}</span>
+            {isFromCaja ? (
+              <Calculator size={12} />
+            ) : isFromMesero ? (
+              <Utensils size={12} />
+            ) : (
+              <Globe size={12} />
+            )}
+            <span>
+              {isFromCaja
+                ? 'CAJA POS'
+                : isFromMesero
+                ? 'MESERO SALÓN'
+                : 'PEDIDO WEB / QR'}
+            </span>
           </span>
           <span className="comanda-origin-right">
-            {isPaymentVerified ? 'PAGO VERIFICADO ✓' : 'PAGO PENDIENTE CAJA'}
+            {isPaymentVerified
+              ? 'PAGO VERIFICADO ✓'
+              : order.modality === 'mesa'
+              ? 'CUENTA ABIERTA MESA'
+              : 'PAGO PENDIENTE CAJA'}
           </span>
         </div>
 

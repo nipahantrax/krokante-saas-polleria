@@ -12,6 +12,7 @@ import {
   Settings,
   ShieldCheck,
   UserCheck,
+  Utensils,
 } from 'lucide-react';
 import { TenantConfig } from '../data/menuData';
 import {
@@ -21,7 +22,7 @@ import {
   saveBusinessSession,
 } from '../utils/tenantStore';
 
-export type StationTarget = 'caja' | 'cocina' | 'panel';
+export type StationTarget = 'mesero' | 'caja' | 'cocina' | 'panel';
 
 interface BusinessLoginViewProps {
   initialStation?: StationTarget;
@@ -111,7 +112,9 @@ export function BusinessLoginView({
   };
 
   const stationTitle =
-    station === 'caja'
+    station === 'mesero'
+      ? 'Estación de Mesero y Salón (/mesero)'
+      : station === 'caja'
       ? 'Terminal POS de Caja (/caja)'
       : station === 'cocina'
       ? 'Monitor de Comandas Cocina (/cocina)'
@@ -134,7 +137,9 @@ export function BusinessLoginView({
       <div className="biz-auth-card">
         <div className="biz-auth-brand">
           <div className="biz-auth-icon">
-            {station === 'caja' ? (
+            {station === 'mesero' ? (
+              <Utensils size={28} />
+            ) : station === 'caja' ? (
               <Calculator size={28} />
             ) : station === 'cocina' ? (
               <ChefHat size={30} />
@@ -152,14 +157,22 @@ export function BusinessLoginView({
           </div>
         </div>
 
-        {/* Selector de Estación Operativa al iniciar sesión */}
-        <div className="biz-station-picker" role="group" aria-label="Elegir estación">
+        {/* Selector de Estación Operativa al iniciar sesión (4 roles del restaurante) */}
+        <div className="biz-station-picker is-four-cols" role="group" aria-label="Elegir estación">
+          <button
+            type="button"
+            className={`biz-station-pill ${station === 'mesero' ? 'is-active' : ''}`}
+            onClick={() => setStation('mesero')}
+          >
+            <Utensils size={14} />
+            <span>Mesero</span>
+          </button>
           <button
             type="button"
             className={`biz-station-pill ${station === 'caja' ? 'is-active' : ''}`}
             onClick={() => setStation('caja')}
           >
-            <Calculator size={15} />
+            <Calculator size={14} />
             <span>Caja POS</span>
           </button>
           <button
@@ -167,16 +180,16 @@ export function BusinessLoginView({
             className={`biz-station-pill ${station === 'cocina' ? 'is-active' : ''}`}
             onClick={() => setStation('cocina')}
           >
-            <ChefHat size={15} />
-            <span>Cocina KDS</span>
+            <ChefHat size={14} />
+            <span>Cocina</span>
           </button>
           <button
             type="button"
             className={`biz-station-pill ${station === 'panel' ? 'is-active' : ''}`}
             onClick={() => setStation('panel')}
           >
-            <Settings size={15} />
-            <span>Admin / QR</span>
+            <Settings size={14} />
+            <span>Admin</span>
           </button>
         </div>
 
@@ -255,7 +268,9 @@ export function BusinessLoginView({
               <Lock size={16} />
               <span>
                 Entrar a{' '}
-                {station === 'caja'
+                {station === 'mesero'
+                  ? 'Estación de Mesero'
+                  : station === 'caja'
                   ? 'Caja POS'
                   : station === 'cocina'
                   ? 'Monitor de Cocina'

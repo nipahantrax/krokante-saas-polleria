@@ -22,6 +22,7 @@ import {
   RestaurantTable,
   sanitizeText,
   TableReservation,
+  TableServiceCall,
   updateReservationStatus,
 } from '../utils/tenantStore';
 
@@ -30,6 +31,7 @@ interface LiveTablesManagerViewProps {
   tables: RestaurantTable[];
   orders: OrderRecord[];
   reservations: TableReservation[];
+  tableCalls?: TableServiceCall[];
   onDataChanged: () => void;
   onOpenPosForTable: (tableNumber: number) => void;
   onNotify: (msg: string) => void;
@@ -40,6 +42,7 @@ export function LiveTablesManagerView({
   tables,
   orders,
   reservations,
+  tableCalls = [],
   onDataChanged,
   onOpenPosForTable,
   onNotify,
@@ -57,8 +60,8 @@ export function LiveTablesManagerView({
   const [newNote, setNewNote] = useState('');
 
   const liveOverview = useMemo(
-    () => computeLiveTablesOverview(tables, orders, reservations),
-    [orders, reservations, tables]
+    () => computeLiveTablesOverview(tables, orders, reservations, tableCalls),
+    [orders, reservations, tableCalls, tables]
   );
 
   const filteredReservations = useMemo(() => {
