@@ -5,7 +5,9 @@ Plataforma SaaS responsiva (celular, tablet, PC y Smart TV) en español con prec
 ## Las 3 Secciones / Estaciones en Tiempo Real
 
 1. **Sección 1 — Menú Público de Clientes (`/`)**:
-   - Ejemplos: `/?negocio=krokante&mesa=4` o `/?negocio=polleria-don-pepe`
+   - Ejemplos: `/?negocio=krokante&mesa=1` o `/?negocio=polleria-don-pepe&mesa=1`
+   - **Atención en Mesa QR sin Filas**: cuando el cliente llega al local, se sienta en una mesa libre y escanea el QR de su mesa (ej. `Mesa #1`), el menú abre directamente vinculado a esa mesa para que pida desde su asiento sin hacer fila en caja (marcando la mesa como ocupada en vivo).
+   - **Mapa de Mesas Habilitadas en Vivo y Reservas por Día/Hora**: plano interactivo del salón por negocio donde el cliente ve qué mesas están libres/ocupadas/reservadas en tiempo real, o reserva una mesa eligiendo fecha, hora y cantidad de personas.
    - **En PC/Laptop (`>= 1100px`)**: layout de 2 columnas con barra lateral fija **"Tu Pedido en Vivo"** y sugerencias de bebidas/postres en 1 clic (sin barra inferior duplicada).
    - **En Celular/Tablet**: categorías fijas al hacer scroll, control `− N +` directo en cada tarjeta, checkout express en Mesa QR y memoria automática de datos del cliente.
    - **Flujo de Pedido Online desde Casa**: cuando un cliente confirma un pedido en línea, la comanda **entra directo a Cocina (`/cocina`)**, registra simultáneamente el **cobro pendiente en Caja (`/caja`)** y abre **WhatsApp (`+591 76264631`)** para que el cliente envíe su comprobante QR.

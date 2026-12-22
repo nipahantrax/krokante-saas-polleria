@@ -12,6 +12,7 @@ import {
   Bell,
   Bike,
   Calculator,
+  CalendarDays,
   Check,
   CheckCircle2,
   ChefHat,
@@ -47,6 +48,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
 import { DishCustomizerModal } from './components/DishCustomizerModal';
+import { TableMapReservationModal } from './components/TableMapReservationModal';
 import {
   CHICKEN_CUTS,
   DEFAULT_CATEGORIES,
@@ -64,28 +66,36 @@ import {
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
   compressImageFileToDataUrl,
+  computeLiveTablesOverview,
   createNewOrder,
   darkenHex,
+  formatDateHuman,
   getEffectivePaymentQrUrl,
   getStatusLabel,
   getTenantSlugFromUrl,
   hexToRgba,
   isSafeHttpUrl,
   loadLastOrderId,
+  loadLastReservationId,
   loadSavedCustomerProfile,
   loadTenantOrders,
   loadTenantProducts,
+  loadTenantReservations,
   loadTenants,
+  loadTenantTables,
   navigateApp,
   OrderItemCustomization,
   OrderLineItem,
   OrderModality,
   OrderRecord,
   PaymentMethod,
+  RestaurantTable,
   sanitizeText,
   saveCustomerProfile,
   saveLastOrderId,
+  saveLastReservationId,
   subscribeRealtime,
+  TableReservation,
 } from './utils/tenantStore';
 
 type NavTab = 'home' | 'menu' | 'orders' | 'offers' | 'favorites';
@@ -117,6 +127,21 @@ export function CustomerApp() {
   );
   const [orders, setOrders] = useState<OrderRecord[]>(() =>
     loadTenantOrders(activeSlug)
+  );
+  const [tables, setTables] = useState<RestaurantTable[]>(() =>
+    loadTenantTables(activeSlug, activeTenant?.tableCount ?? 12)
+  );
+  const [reservations, setReservations] = useState<TableReservation[]>(() =>
+    loadTenantReservations(activeSlug)
+  );
+  const [lastReservationId, setLastReservationId] = useState<string | null>(() =>
+    loadLastReservationId(activeSlug)
+  );
+  const [tablesModalMode, setTablesModalMode] = useState<'walkin' | 'reserve' | null>(
+    null
+  );
+  const [seatedFromQrOrMap, setSeatedFromQrOrMap] = useState<boolean>(
+    Boolean(initialTableFromQr)
   );
   const [paymentQrUrl, setPaymentQrUrl] = useState<string>('');
 
@@ -236,8 +261,11 @@ export function CustomerApp() {
   useEffect(() => {
     setProducts(loadTenantProducts(activeSlug));
     setOrders(loadTenantOrders(activeSlug));
+    setTables(loadTenantTables(activeSlug, activeTenant?.tableCount ?? 12));
+    setReservations(loadTenantReservations(activeSlug));
     setLastPlacedOrderId(loadLastOrderId(activeSlug));
-  }, [activeSlug]);
+    setLastReservationId(loadLastReservationId(activeSlug));
+  }, [activeSlug, activeTenant?.tableCount]);
 
   useEffect(() => {
     if (!activeTenant) return;
@@ -260,13 +288,18 @@ export function CustomerApp() {
     return () => window.clearInterval(timer);
   }, [heroPaused]);
 
-  // Sincronización en tiempo real entre pestañas (actualiza estado en Cocina y verificación de Caja)
+  // Sincronización en tiempo real entre pestañas (actualiza estado en Cocina, Caja, Mesas en Vivo y Reservas)
   useEffect(() => {
     return subscribeRealtime((_eventType, eventSlug) => {
-      setTenants(loadTenants());
+      const latestTenants = loadTenants();
+      setTenants(latestTenants);
       if (!eventSlug || eventSlug === activeSlug) {
+        const currTenant =
+          latestTenants.find((t) => t.slug === activeSlug) ?? latestTenants[0];
         setProducts(loadTenantProducts(activeSlug));
         setOrders(loadTenantOrders(activeSlug));
+        setTables(loadTenantTables(activeSlug, currTenant?.tableCount ?? 12));
+        setReservations(loadTenantReservations(activeSlug));
       }
     });
   }, [activeSlug]);
@@ -286,6 +319,45 @@ export function CustomerApp() {
     if (!lastPlacedOrderId) return null;
     return orders.find((o) => o.id === lastPlacedOrderId) ?? null;
   }, [lastPlacedOrderId, orders]);
+
+  const liveTables = useMemo(
+    () => computeLiveTablesOverview(tables, orders, reservations),
+    [orders, reservations, tables]
+  );
+
+  const freeTablesCount = useMemo(
+    () => liveTables.filter((t) => t.liveState === 'libre').length,
+    [liveTables]
+  );
+
+  const enabledTablesList = useMemo(
+    () => tables.filter((t) => t.enabled),
+    [tables]
+  );
+
+  const activeReservation = useMemo(() => {
+    if (!lastReservationId) return null;
+    return (
+      reservations.find(
+        (r) =>
+          r.id === lastReservationId &&
+          r.status !== 'cancelada' &&
+          r.status !== 'completada'
+      ) ?? null
+    );
+  }, [lastReservationId, reservations]);
+
+  const handleSelectWalkInTable = (num: number) => {
+    setModality('mesa');
+    setTableNumber(num);
+    setSeatedFromQrOrMap(true);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('mesa', String(num));
+      window.history.replaceState({}, '', url.toString());
+    }
+    triggerToast(`¡Mesa #${num} abierta! Marca tu pedido sin hacer fila.`);
+  };
 
   const likedCount = useMemo(
     () => Object.values(likedIds).filter(Boolean).length,
@@ -746,6 +818,13 @@ export function CustomerApp() {
             </button>
             <button
               type="button"
+              className="desktop-nav-pill"
+              onClick={() => setTablesModalMode('walkin')}
+            >
+              <CalendarDays size={16} /> Mesas / Reservar ({freeTablesCount} libres)
+            </button>
+            <button
+              type="button"
               className={`desktop-nav-pill ${
                 activeTab === 'favorites' ? 'is-active' : ''
               }`}
@@ -836,18 +915,24 @@ export function CustomerApp() {
                   aria-label="Número de mesa"
                   className="table-select-pill"
                   value={tableNumber}
-                  onChange={(e) => setTableNumber(Number(e.target.value))}
+                  onChange={(e) => handleSelectWalkInTable(Number(e.target.value))}
                 >
-                  {Array.from(
-                    { length: activeTenant.tableCount },
-                    (_, i) => i + 1
-                  ).map((n) => (
-                    <option key={n} value={n}>
-                      Mesa #{n}
+                  {(enabledTablesList.length > 0 ? enabledTablesList : tables).map((t) => (
+                    <option key={t.number} value={t.number}>
+                      Mesa #{t.number} ({t.capacity}p)
                     </option>
                   ))}
                 </select>
               )}
+
+              <button
+                type="button"
+                className="live-tables-trigger-pill"
+                onClick={() => setTablesModalMode('walkin')}
+              >
+                <span className="live-green-dot" />
+                <span>Mesas en Vivo ({freeTablesCount} libres) / Reservar</span>
+              </button>
             </div>
 
             {liveTrackedOrder && (
@@ -867,6 +952,95 @@ export function CustomerApp() {
               </button>
             )}
           </div>
+
+          {/* BANNER DE ATENCIÓN EN MESA SIN FILAS (QR DE MESA) + ACCESO RÁPIDO A RESERVAS */}
+          {modality === 'mesa' ? (
+            <div className="seated-qr-live-banner">
+              <div className="seated-qr-left">
+                <span className="seated-qr-icon">
+                  <QrCode size={18} />
+                </span>
+                <div>
+                  <strong>
+                    {seatedFromQrOrMap
+                      ? `¡Mesa #${tableNumber} abierta en ${activeTenant.name}!`
+                      : `Atención en Salón • Mesa #${tableNumber}`}
+                  </strong>
+                  <p>
+                    Marca tus platos directo desde tu asiento{' '}
+                    <strong>sin hacer fila en caja</strong>. Tu orden pasa al instante a
+                    cocina.
+                  </p>
+                </div>
+              </div>
+              <div className="seated-qr-actions">
+                <button
+                  type="button"
+                  className="seated-action-btn"
+                  onClick={() => setTablesModalMode('walkin')}
+                >
+                  Cambiar Mesa ({freeTablesCount} libres)
+                </button>
+                <button
+                  type="button"
+                  className="seated-action-btn is-outline"
+                  onClick={() => setTablesModalMode('reserve')}
+                >
+                  <CalendarDays size={13} /> Reservar otro día/hora
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="seated-qr-live-banner is-home-promo">
+              <div className="seated-qr-left">
+                <span className="seated-qr-icon is-warm">
+                  <Utensils size={17} />
+                </span>
+                <div>
+                  <strong>
+                    ¿Estás en el local o planeas venir a {activeTenant.name}?
+                  </strong>
+                  <p>
+                    Hay <strong>{freeTablesCount} mesas libres</strong> ahora mismo para
+                    sentarte sin fila o reservar por día y hora.
+                  </p>
+                </div>
+              </div>
+              <div className="seated-qr-actions">
+                <button
+                  type="button"
+                  className="seated-action-btn"
+                  onClick={() => setTablesModalMode('walkin')}
+                >
+                  <QrCode size={13} /> Elegir Mesa sin Fila
+                </button>
+                <button
+                  type="button"
+                  className="seated-action-btn is-outline"
+                  onClick={() => setTablesModalMode('reserve')}
+                >
+                  <CalendarDays size={13} /> Reservar Día y Hora
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeReservation && (
+            <button
+              type="button"
+              className="active-reservation-strip"
+              onClick={() => setTablesModalMode('reserve')}
+            >
+              <CalendarDays size={15} />
+              <span>
+                Tienes reserva activa <strong>#{activeReservation.code}</strong>: Mesa #
+                {activeReservation.tableNumber} •{' '}
+                {formatDateHuman(activeReservation.dateISO)} a las{' '}
+                {activeReservation.timeSlot} hrs ({activeReservation.guests} pers.)
+              </span>
+              <strong>Ver / Abrir Mesa →</strong>
+            </button>
+          )}
 
           <div className="search-row" role="search">
             <label className="search-box" aria-label="Buscar en el menú">
@@ -2336,6 +2510,30 @@ export function CustomerApp() {
               className="drawer-nav-item"
               onClick={() => {
                 setDrawerOpen(false);
+                setTablesModalMode('walkin');
+              }}
+            >
+              <span>Mesas en Vivo ({freeTablesCount} libres)</span>
+              <QrCode size={15} color="#15803d" />
+            </button>
+
+            <button
+              type="button"
+              className="drawer-nav-item"
+              onClick={() => {
+                setDrawerOpen(false);
+                setTablesModalMode('reserve');
+              }}
+            >
+              <span>Reservar Mesa por Día y Hora</span>
+              <CalendarDays size={15} color="var(--brand-red)" />
+            </button>
+
+            <button
+              type="button"
+              className="drawer-nav-item"
+              onClick={() => {
+                setDrawerOpen(false);
                 setCartOpen(true);
               }}
             >
@@ -2524,6 +2722,29 @@ export function CustomerApp() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* MODAL PLANO EN VIVO DE MESAS (SIN FILA EN LOCAL) + RESERVAS POR DÍA Y HORA */}
+      {tablesModalMode && (
+        <TableMapReservationModal
+          tenant={activeTenant}
+          liveTables={liveTables}
+          reservations={reservations}
+          currentTableNumber={modality === 'mesa' ? tableNumber : null}
+          initialMode={tablesModalMode}
+          savedProfile={savedProfile}
+          onClose={() => setTablesModalMode(null)}
+          onSelectWalkInTable={handleSelectWalkInTable}
+          onReservationCreated={(created) => {
+            setReservations(loadTenantReservations(activeTenant.slug));
+            setLastReservationId(created.id);
+            saveLastReservationId(activeTenant.slug, created.id);
+            triggerToast(
+              `¡Reserva #${created.code} confirmada para Mesa #${created.tableNumber}!`
+            );
+          }}
+          onToast={triggerToast}
+        />
       )}
 
       {toastMessage && (

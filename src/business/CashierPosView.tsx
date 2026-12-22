@@ -3,6 +3,7 @@ import {
   Banknote,
   Bike,
   Calculator,
+  CalendarDays,
   Check,
   CheckCircle2,
   ChefHat,
@@ -49,13 +50,18 @@ import {
   PaymentStatus,
   playKitchenChime,
   printThermalTicket,
+  RestaurantTable,
   sanitizeText,
+  TableReservation,
 } from '../utils/tenantStore';
+import { LiveTablesManagerView } from './LiveTablesManagerView';
 
 interface CashierPosViewProps {
   tenant: TenantConfig;
   products: ProductItem[];
   orders: OrderRecord[];
+  tables: RestaurantTable[];
+  reservations: TableReservation[];
   soundEnabled: boolean;
   onOrdersChanged: () => void;
   onVerifyOnlinePayment: (orderId: string, nextStatus: PaymentStatus) => void;
@@ -72,13 +78,17 @@ export function CashierPosView({
   tenant,
   products,
   orders,
+  tables,
+  reservations,
   soundEnabled,
   onOrdersChanged,
   onVerifyOnlinePayment,
   onPreviewReceipt,
   onNotify,
 }: CashierPosViewProps) {
-  const [subMode, setSubMode] = useState<'mostrador' | 'pagos_online'>('mostrador');
+  const [subMode, setSubMode] = useState<
+    'mostrador' | 'pagos_online' | 'mesas_reservas'
+  >('mostrador');
   const [posCategory, setPosCategory] = useState<string>('all');
   const [posSearch, setPosSearch] = useState('');
 
@@ -144,6 +154,14 @@ export function CashierPosView({
   const pendingOnlineCount = useMemo(
     () => onlineOrders.filter((o) => o.paymentStatus !== 'verificado').length,
     [onlineOrders]
+  );
+
+  const activeReservationsCount = useMemo(
+    () =>
+      reservations.filter(
+        (r) => r.status === 'confirmada' || r.status === 'en_mesa'
+      ).length,
+    [reservations]
   );
 
   const displayedOnlineOrders = useMemo(
@@ -403,6 +421,24 @@ export function CashierPosView({
             <span>Pagos de Pedidos Online / WhatsApp</span>
             {pendingOnlineCount > 0 && (
               <span className="pos-pending-pill">{pendingOnlineCount} pend.</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subMode === 'mesas_reservas'}
+            className={`pos-submode-btn ${
+              subMode === 'mesas_reservas' ? 'is-active' : ''
+            }`}
+            onClick={() => setSubMode('mesas_reservas')}
+          >
+            <CalendarDays size={16} />
+            <span>Mesas en Vivo y Reservas</span>
+            {activeReservationsCount > 0 && (
+              <span className="pos-pending-pill is-green">
+                {activeReservationsCount} res.
+              </span>
             )}
           </button>
         </div>
@@ -887,7 +923,7 @@ export function CashierPosView({
             </form>
           </aside>
         </div>
-      ) : (
+      ) : subMode === 'pagos_online' ? (
         /* SUB-VISTA 2: BANDEJA DE REGISTROS DE PAGO DE PEDIDOS ONLINE / WHATSAPP */
         <div className="online-payments-inbox">
           <div className="online-inbox-header">
@@ -1085,6 +1121,22 @@ export function CashierPosView({
             </div>
           )}
         </div>
+      ) : (
+        /* SUB-VISTA 3: MAPA EN VIVO DE MESAS HABILITADAS, QR SIN FILA Y RESERVAS POR DÍA/HORA */
+        <LiveTablesManagerView
+          tenant={tenant}
+          tables={tables}
+          orders={orders}
+          reservations={reservations}
+          onDataChanged={onOrdersChanged}
+          onOpenPosForTable={(tblNum) => {
+            setPosModality('mesa');
+            setPosTable(tblNum);
+            setSubMode('mostrador');
+            onNotify(`Ticket POS listo para Salón • Mesa #${tblNum}`);
+          }}
+          onNotify={onNotify}
+        />
       )}
 
       {/* Modal para personalizar presa/sabor/extras desde Caja POS */}

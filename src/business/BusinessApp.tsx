@@ -50,18 +50,22 @@ import {
   loadBusinessSession,
   loadTenantOrders,
   loadTenantProducts,
+  loadTenantReservations,
   loadTenants,
+  loadTenantTables,
   navigateApp,
   OrderModality,
   OrderRecord,
   OrderStatus,
   PaymentStatus,
   playKitchenChime,
+  RestaurantTable,
   sanitizeText,
   saveBusinessSession,
   saveTenant,
   saveTenantProducts,
   subscribeRealtime,
+  TableReservation,
   toggleOrderLineCheck,
   updateOrderPaymentStatus,
   updateOrderStatus,
@@ -98,6 +102,14 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
   );
   const [orders, setOrders] = useState<OrderRecord[]>(() =>
     authedSlug ? loadTenantOrders(authedSlug) : []
+  );
+  const [tables, setTables] = useState<RestaurantTable[]>(() =>
+    authedSlug
+      ? loadTenantTables(authedSlug, activeTenant?.tableCount ?? 12)
+      : []
+  );
+  const [reservations, setReservations] = useState<TableReservation[]>(() =>
+    authedSlug ? loadTenantReservations(authedSlug) : []
   );
 
   const [activeTab, setActiveTab] = useState<BusinessTab>(() => mapRouteToTab(routeView));
@@ -173,7 +185,9 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
     if (!authedSlug) return;
     setProducts(loadTenantProducts(authedSlug));
     setOrders(loadTenantOrders(authedSlug));
-  }, [authedSlug]);
+    setTables(loadTenantTables(authedSlug, activeTenant?.tableCount ?? 12));
+    setReservations(loadTenantReservations(authedSlug));
+  }, [authedSlug, activeTenant?.tableCount]);
 
   useEffect(() => {
     if (!activeTenant) {
@@ -207,13 +221,20 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
   useEffect(() => {
     if (!authedSlug) return;
     return subscribeRealtime((eventType, eventSlug) => {
-      setTenants(loadTenants());
+      const latestTenants = loadTenants();
+      setTenants(latestTenants);
       if (!eventSlug || eventSlug === authedSlug) {
+        const curr = latestTenants.find((t) => t.slug === authedSlug);
         setProducts(loadTenantProducts(authedSlug));
         setOrders(loadTenantOrders(authedSlug));
+        setTables(loadTenantTables(authedSlug, curr?.tableCount ?? 12));
+        setReservations(loadTenantReservations(authedSlug));
         if (eventType === 'new_order' && soundRef.current) {
           playKitchenChime();
           notify('¡Nueva comanda en vivo recibida!');
+        } else if (eventType === 'new_reservation') {
+          if (soundRef.current) playKitchenChime();
+          notify('¡Nueva reserva de mesa recibida en vivo!');
         } else if (eventType === 'payment_verified') {
           notify('Estado de pago actualizado desde Caja ✓');
         }
@@ -705,8 +726,14 @@ export function BusinessApp({ routeView }: BusinessAppProps) {
             tenant={activeTenant}
             products={products}
             orders={orders}
+            tables={tables}
+            reservations={reservations}
             soundEnabled={soundEnabled}
-            onOrdersChanged={() => setOrders(loadTenantOrders(activeTenant.slug))}
+            onOrdersChanged={() => {
+              setOrders(loadTenantOrders(activeTenant.slug));
+              setTables(loadTenantTables(activeTenant.slug, activeTenant.tableCount));
+              setReservations(loadTenantReservations(activeTenant.slug));
+            }}
             onVerifyOnlinePayment={handleVerifyOnlinePayment}
             onPreviewReceipt={setReceiptPreview}
             onNotify={notify}

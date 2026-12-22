@@ -83,10 +83,58 @@ export interface BusinessSession {
 const TENANTS_KEY = 'krokante_saas_tenants_v2';
 const CATALOG_KEY_PREFIX = 'krokante_saas_catalog_v2_';
 const ORDERS_KEY_PREFIX = 'krokante_saas_orders_v2_';
+const TABLES_KEY_PREFIX = 'krokante_saas_tables_v1_';
+const RESERVATIONS_KEY_PREFIX = 'krokante_saas_reservations_v1_';
 const LAST_ORDER_KEY_PREFIX = 'krokante_saas_last_order_v2_';
+const LAST_RESERVATION_KEY_PREFIX = 'krokante_saas_last_res_v1_';
 const CUSTOMER_PROFILE_KEY = 'krokante_saas_customer_profile_v1';
 const BUSINESS_SESSION_KEY = 'krokante_saas_business_session_v3';
 const CHANNEL_NAME = 'krokante_saas_multitenant_v2';
+
+export type TableZone = 'Salón Principal' | 'Ventana / Terraza' | 'Zona Familiar';
+export type ManualTableState = 'auto' | 'ocupada';
+export type LiveTableState = 'libre' | 'ocupada' | 'reservada' | 'deshabilitada';
+export type ReservationStatus = 'confirmada' | 'en_mesa' | 'completada' | 'cancelada';
+
+export interface RestaurantTable {
+  number: number;
+  label: string;
+  capacity: number;
+  zone: TableZone;
+  enabled: boolean;
+  manualState: ManualTableState;
+}
+
+export interface TableReservation {
+  id: string;
+  code: string;
+  tenantSlug: string;
+  tableNumber: number;
+  dateISO: string;
+  timeSlot: string;
+  guests: number;
+  customerName: string;
+  customerPhone: string;
+  note?: string;
+  status: ReservationStatus;
+  createdAt: number;
+}
+
+export const RESERVATION_TIME_SLOTS = [
+  '12:00',
+  '12:30',
+  '13:00',
+  '13:30',
+  '14:00',
+  '14:30',
+  '18:30',
+  '19:00',
+  '19:30',
+  '20:00',
+  '20:30',
+  '21:00',
+  '21:30',
+] as const;
 
 // Sanitización básica contra XSS (Skill: ciberseguridad)
 export function sanitizeText(raw: string, maxLen = 120): string {
@@ -229,7 +277,9 @@ export function subscribeRealtime(
     if (
       ev.key === TENANTS_KEY ||
       ev.key?.startsWith(CATALOG_KEY_PREFIX) ||
-      ev.key?.startsWith(ORDERS_KEY_PREFIX)
+      ev.key?.startsWith(ORDERS_KEY_PREFIX) ||
+      ev.key?.startsWith(TABLES_KEY_PREFIX) ||
+      ev.key?.startsWith(RESERVATIONS_KEY_PREFIX)
     ) {
       onSync('storage_sync');
     }
@@ -1065,4 +1115,369 @@ export function navigateApp(path: string): void {
   window.history.pushState({}, '', path);
   window.dispatchEvent(new PopStateEvent('popstate'));
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// ---------- MESAS EN VIVO Y RESERVAS POR DÍA / HORA (POR NEGOCIO) ----------
+export function getLocalTodayISO(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function formatDateHuman(dateISO: string): string {
+  const today = getLocalTodayISO(0);
+  const tomorrow = getLocalTodayISO(1);
+  if (dateISO === today) return `Hoy (${dateISO})`;
+  if (dateISO === tomorrow) return `Mañana (${dateISO})`;
+  const [y, m, d] = dateISO.split('-').map(Number);
+  if (!y || !m || !d) return dateISO;
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('es-BO', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
+function defaultTableMeta(num: number): Pick<RestaurantTable, 'capacity' | 'zone'> {
+  if (num <= 4) {
+    return { capacity: num % 2 === 1 ? 2 : 4, zone: 'Salón Principal' };
+  }
+  if (num <= 8) {
+    return { capacity: 4, zone: 'Ventana / Terraza' };
+  }
+  return { capacity: num % 2 === 0 ? 8 : 6, zone: 'Zona Familiar' };
+}
+
+function buildSeedTables(tableCount: number): RestaurantTable[] {
+  return Array.from({ length: Math.max(1, tableCount) }, (_, idx) => {
+    const number = idx + 1;
+    const meta = defaultTableMeta(number);
+    return {
+      number,
+      label: `Mesa #${number}`,
+      capacity: meta.capacity,
+      zone: meta.zone,
+      enabled: true,
+      manualState: 'auto',
+    };
+  });
+}
+
+export function loadTenantTables(slug: string, tableCount = 12): RestaurantTable[] {
+  const targetCount = Math.max(1, tableCount);
+  try {
+    const key = `${TABLES_KEY_PREFIX}${slug}`;
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      const seeded = buildSeedTables(targetCount);
+      localStorage.setItem(key, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw) as RestaurantTable[];
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return buildSeedTables(targetCount);
+    }
+    // Ajustar dinámicamente si el dueño cambió N° de mesas en Configuración
+    const byNum = new Map(parsed.map((t) => [t.number, t]));
+    const normalized: RestaurantTable[] = Array.from(
+      { length: targetCount },
+      (_, idx) => {
+        const num = idx + 1;
+        const existing = byNum.get(num);
+        if (existing) {
+          return {
+            ...existing,
+            label: existing.label || `Mesa #${num}`,
+            manualState: existing.manualState || 'auto',
+            enabled: existing.enabled !== false,
+          };
+        }
+        const meta = defaultTableMeta(num);
+        return {
+          number: num,
+          label: `Mesa #${num}`,
+          capacity: meta.capacity,
+          zone: meta.zone,
+          enabled: true,
+          manualState: 'auto',
+        };
+      }
+    );
+    return normalized;
+  } catch {
+    return buildSeedTables(targetCount);
+  }
+}
+
+export function saveTenantTables(slug: string, tables: RestaurantTable[]): void {
+  try {
+    localStorage.setItem(`${TABLES_KEY_PREFIX}${slug}`, JSON.stringify(tables));
+    broadcast('tables_updated', slug);
+  } catch {
+    // noop
+  }
+}
+
+export function toggleTenantTableEnabled(
+  slug: string,
+  tableNumber: number,
+  tableCount = 12
+): RestaurantTable[] {
+  const current = loadTenantTables(slug, tableCount);
+  const next = current.map((t) =>
+    t.number === tableNumber ? { ...t, enabled: !t.enabled } : t
+  );
+  saveTenantTables(slug, next);
+  return next;
+}
+
+export function updateTenantTableConfig(
+  slug: string,
+  tableNumber: number,
+  patch: Partial<Pick<RestaurantTable, 'capacity' | 'zone' | 'enabled' | 'manualState'>>,
+  tableCount = 12
+): RestaurantTable[] {
+  const current = loadTenantTables(slug, tableCount);
+  const next = current.map((t) => (t.number === tableNumber ? { ...t, ...patch } : t));
+  saveTenantTables(slug, next);
+  return next;
+}
+
+function buildSeedReservations(slug: string): TableReservation[] {
+  const today = getLocalTodayISO(0);
+  return [
+    {
+      id: `${slug}-res-1`,
+      code: 'RES-201',
+      tenantSlug: slug,
+      tableNumber: 6,
+      dateISO: today,
+      timeSlot: '20:00',
+      guests: 4,
+      customerName: 'Familia Mendoza',
+      customerPhone: '71294810',
+      note: 'Mesa junto a la ventana',
+      status: 'confirmada',
+      createdAt: Date.now() - 45 * 60 * 1000,
+    },
+    {
+      id: `${slug}-res-2`,
+      code: 'RES-202',
+      tenantSlug: slug,
+      tableNumber: 10,
+      dateISO: today,
+      timeSlot: '20:30',
+      guests: 6,
+      customerName: 'Andrea Suárez',
+      customerPhone: '76482910',
+      note: 'Cena cumpleaños familiar',
+      status: 'confirmada',
+      createdAt: Date.now() - 20 * 60 * 1000,
+    },
+  ];
+}
+
+export function loadTenantReservations(slug: string): TableReservation[] {
+  try {
+    const key = `${RESERVATIONS_KEY_PREFIX}${slug}`;
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      const seeded = buildSeedReservations(slug);
+      localStorage.setItem(key, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw) as TableReservation[];
+    return Array.isArray(parsed) ? parsed : buildSeedReservations(slug);
+  } catch {
+    return buildSeedReservations(slug);
+  }
+}
+
+export function saveTenantReservations(
+  slug: string,
+  reservations: TableReservation[],
+  eventType = 'reservations_updated'
+): void {
+  try {
+    localStorage.setItem(
+      `${RESERVATIONS_KEY_PREFIX}${slug}`,
+      JSON.stringify(reservations)
+    );
+    broadcast(eventType, slug);
+  } catch {
+    // noop
+  }
+}
+
+export function loadLastReservationId(slug: string): string | null {
+  try {
+    return localStorage.getItem(`${LAST_RESERVATION_KEY_PREFIX}${slug}`);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastReservationId(slug: string, resId: string | null): void {
+  try {
+    if (resId) {
+      localStorage.setItem(`${LAST_RESERVATION_KEY_PREFIX}${slug}`, resId);
+    } else {
+      localStorage.removeItem(`${LAST_RESERVATION_KEY_PREFIX}${slug}`);
+    }
+  } catch {
+    // noop
+  }
+}
+
+function parseTimeMinutes(slot: string): number {
+  const [h, m] = slot.split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+// Verifica si una mesa está libre para reservar en una fecha y hora (ventana de 90 min por turno)
+export function findConflictingReservation(
+  tableNumber: number,
+  dateISO: string,
+  timeSlot: string,
+  reservations: TableReservation[]
+): TableReservation | null {
+  const targetMins = parseTimeMinutes(timeSlot);
+  return (
+    reservations.find((r) => {
+      if (r.tableNumber !== tableNumber || r.dateISO !== dateISO) return false;
+      if (r.status === 'cancelada' || r.status === 'completada') return false;
+      const diff = Math.abs(parseTimeMinutes(r.timeSlot) - targetMins);
+      return diff < 90;
+    }) ?? null
+  );
+}
+
+// Calcula el estado EN VIVO actual de cada mesa del restaurante
+export interface ComputedTableLiveInfo {
+  table: RestaurantTable;
+  liveState: LiveTableState;
+  activeOrder: OrderRecord | null;
+  activeSeatedReservation: TableReservation | null;
+  nextTodayReservation: TableReservation | null;
+}
+
+export function computeLiveTablesOverview(
+  tables: RestaurantTable[],
+  orders: OrderRecord[],
+  reservations: TableReservation[]
+): ComputedTableLiveInfo[] {
+  const today = getLocalTodayISO(0);
+
+  return tables.map((table) => {
+    const activeOrder =
+      orders.find(
+        (o) =>
+          o.modality === 'mesa' &&
+          o.tableNumber === table.number &&
+          (o.status === 'nuevo' || o.status === 'preparando' || o.status === 'listo')
+      ) ?? null;
+
+    const activeSeatedReservation =
+      reservations.find(
+        (r) =>
+          r.tableNumber === table.number &&
+          r.dateISO === today &&
+          r.status === 'en_mesa'
+      ) ?? null;
+
+    const nextTodayReservation =
+      reservations
+        .filter(
+          (r) =>
+            r.tableNumber === table.number &&
+            r.dateISO === today &&
+            r.status === 'confirmada'
+        )
+        .sort((a, b) => a.timeSlot.localeCompare(b.timeSlot))[0] ?? null;
+
+    let liveState: LiveTableState = 'libre';
+    if (!table.enabled) {
+      liveState = 'deshabilitada';
+    } else if (
+      activeOrder ||
+      activeSeatedReservation ||
+      table.manualState === 'ocupada'
+    ) {
+      liveState = 'ocupada';
+    } else if (nextTodayReservation) {
+      liveState = 'reservada';
+    }
+
+    return {
+      table,
+      liveState,
+      activeOrder,
+      activeSeatedReservation,
+      nextTodayReservation,
+    };
+  });
+}
+
+export function createTableReservation(
+  slug: string,
+  payload: Omit<TableReservation, 'id' | 'code' | 'tenantSlug' | 'status' | 'createdAt'>
+): TableReservation {
+  const current = loadTenantReservations(slug);
+  const nextNum = 201 + current.length;
+  const record: TableReservation = {
+    ...payload,
+    id: `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    code: `RES-${nextNum}`,
+    tenantSlug: slug,
+    status: 'confirmada',
+    createdAt: Date.now(),
+  };
+  saveTenantReservations(slug, [record, ...current], 'new_reservation');
+  return record;
+}
+
+export function updateReservationStatus(
+  slug: string,
+  reservationId: string,
+  nextStatus: ReservationStatus
+): TableReservation[] {
+  const current = loadTenantReservations(slug);
+  const updated = current.map((r) =>
+    r.id === reservationId ? { ...r, status: nextStatus } : r
+  );
+  saveTenantReservations(slug, updated, 'reservation_status_changed');
+  return updated;
+}
+
+export function buildReservationWhatsAppMessage(
+  res: TableReservation,
+  tenant: TenantConfig
+): string {
+  const lines = [
+    `*RESERVA DE MESA — ${tenant.name}*`,
+    `Código: *#${res.code}*`,
+    `Mesa elegida: *Mesa #${res.tableNumber}*`,
+    `Fecha: *${formatDateHuman(res.dateISO)}*`,
+    `Hora: *${res.timeSlot} hrs*`,
+    `Personas: *${res.guests} personas*`,
+    `Cliente: *${res.customerName}*`,
+  ];
+  if (res.customerPhone) lines.push(`Celular: ${res.customerPhone}`);
+  if (res.note) lines.push(`Nota: _${res.note}_`);
+  lines.push('_Reserva registrada en vivo en el Mapa de Mesas del local_');
+  return lines.join('\n');
+}
+
+export function buildReservationWhatsAppUrl(
+  res: TableReservation,
+  tenant: TenantConfig
+): string {
+  const digits = `${tenant.countryPrefix}${tenant.whatsappLocal}`.replace(/\D/g, '');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(
+    buildReservationWhatsAppMessage(res, tenant)
+  )}`;
 }
